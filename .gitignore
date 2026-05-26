@@ -71,3 +71,4 @@ config/google/credentials.json
 config/hooker.rdp
 config/google/token.json
 dist/
+admin/categorie_TUBEs.txt
