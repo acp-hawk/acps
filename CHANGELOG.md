@@ -152,6 +152,26 @@
 
 ### CHANGES
 
+## 9.0.4 - 2026-06-08 - Google Auth & Dev-tooling
+
+### AUTH & TOOLING
+
+- **NEW**: Added Python helper `scripts/google_auth.py` to support both Service Account credentials (with optional impersonation) and OAuth2 Installed App web flow. This helper reads environment variables and saves user tokens to `config/google/token.json`.
+- **NEW**: Added `scripts/google_auth_config.py` with project identifier helpers and scope constants (`gmail.send`, `gmail.readonly`, `drive.file`, `drive.readonly`).
+- **FIX**: `auth_setup.php` now auto-detects `client_secret_*.json` files in `config/google/` and supports the `GC_CLIENT_SECRETS_PATH` env var so the Hawksnest client secret is selectable without renaming files.
+- **DOCS**: Added `.env.example` documenting required environment variables for Google auth and local testing.
+
+Files added/changed:
+- `scripts/google_auth.py` (new)
+- `scripts/google_auth_config.py` (new)
+- `.env.example` (new)
+- `auth_setup.php` (updated)
+
+Notes:
+- If you want to use a service account for server-side Drive/Gmail operations, set `GOOGLE_APPLICATION_CREDENTIALS` to your service account JSON and enable Domain-wide Delegation if impersonation is required.
+- Run `php auth_setup.php` to perform the OAuth web flow and save `config/google/token.json` for the GMailer process.
+
+
 #### 🖨️ Enhanced Spooler Reliability & Write Safety
 
 - **Problem:** Corrupted image files occurring on the `R:` fire network path when multiple copies of the same file were moved in quick succession.
