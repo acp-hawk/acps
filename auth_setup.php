@@ -8,9 +8,34 @@
 $credentialsPath = __DIR__ . '/config/google/credentials.json';
 $tokenPath = __DIR__ . '/config/google/token.json';
 
-if (!file_exists($credentialsPath)) {
-    die("Error: config/google/credentials.json not found. Please rename your client_secret file and move it there.\n");
+$credentialsDir = __DIR__ . '/config/google';
+
+# Prefer explicit env var if provided
+$credentialsPath = getenv('GC_CLIENT_SECRETS_PATH') ?: '';
+
+# Common default
+if (empty($credentialsPath)) {
+    $credentialsPath = $credentialsDir . '/credentials.json';
 }
+
+# If the default doesn't exist, try to find any client_secret_*.json file in the folder
+if (!file_exists($credentialsPath)) {
+    $matches = glob($credentialsDir . '/client_secret_*.json');
+    if (!empty($matches)) {
+        $credentialsPath = $matches[0];
+    }
+}
+
+if (!file_exists($credentialsPath)) {
+    $msg = "Error: No client secret file found in config/google/.\n";
+    $msg .= "Please set GC_CLIENT_SECRETS_PATH env var or place your OAuth client_secret JSON as one of:\n";
+    $msg .= "  - config/google/credentials.json\n";
+    $msg .= "  - config/google/client_secret_*.json\n";
+    $msg .= "Example: setx GC_CLIENT_SECRETS_PATH \"C:\\UniServerZ\\www\\config\\google\\client_secret_84874139595-1p95fg0qag4gb7u91raqomo3vmb1sa0t.apps.googleusercontent.com.json\"\n";
+    die($msg);
+}
+
+echo "Using client secrets file: $credentialsPath\n";
 
 $creds = json_decode(file_get_contents($credentialsPath), true);
 $config = $creds['installed'] ?? null;

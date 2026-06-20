@@ -7,18 +7,36 @@
 session_start();
 require_once __DIR__ . '/../../vendor/autoload.php';
 try { $dotenv = Dotenv\Dotenv::createImmutable(realpath(__DIR__ . '/../../')); $dotenv->safeLoad(); } catch (Exception $e) {}
-$credentialsPath = "../../config/google/credentials.json";
+
+# Discover client secrets file: prefer env override, then client_secret_*.json, then credentials.json
+$credentialsDir = realpath(__DIR__ . '/../../config/google');
+$envPath = getenv('GC_CLIENT_SECRETS_PATH') ?: '';
+$credentialsPath = '';
+if (!empty($envPath) && file_exists($envPath)) {
+    $credentialsPath = $envPath;
+} else {
+    if ($credentialsDir) {
+        $matches = glob($credentialsDir . DIRECTORY_SEPARATOR . 'client_secret_*.json');
+        if (!empty($matches)) {
+            $credentialsPath = $matches[0];
+        } else {
+            $fallback = $credentialsDir . DIRECTORY_SEPARATOR . 'credentials.json';
+            if (file_exists($fallback)) $credentialsPath = $fallback;
+        }
+    }
+}
+
 $tokenPath = "../../config/google/token.json";
 
 $action = $_GET['action'] ?? '';
 
-if (!file_exists($credentialsPath)) {
-    die("Error: credentials.json not found.");
+if (empty($credentialsPath) || !file_exists($credentialsPath)) {
+    die("Error: No OAuth client secret found in config/google/. Set GC_CLIENT_SECRETS_PATH or add a client_secret_*.json file.\n");
 }
 
 $creds = json_decode(file_get_contents($credentialsPath), true);
-$config = $creds['installed'] ?? null;
-if (!$config) die("Error: Invalid credentials format.");
+$config = $creds['installed'] ?? $creds['web'] ?? null;
+if (!$config) die("Error: Invalid credentials format in $credentialsPath.");
 
 $client_id = $config['client_id'];
 $client_secret = $config['client_secret'];

@@ -195,8 +195,15 @@ switch ($action) {
 
         if (count($jpgs) > 0) {
             foreach ($jpgs as $file_to_move) {
+                // Defensive: ensure we only work with a filename (no stray paths)
+                $file_basename = basename($file_to_move);
+                if ($file_basename !== $file_to_move) {
+                    // Strange: a path-like name slipped into the spool. Log it for investigation.
+                    @file_put_contents($print_log_file, json_encode([ 'timestamp' => time(), 'warning' => 'Filename contained path', 'original' => $file_to_move, 'basename' => $file_basename ]) . PHP_EOL, FILE_APPEND);
+                }
+
                 // Determine destination based on TXT file content
-                $parts = explode('-', $file_to_move);
+                $parts = explode('-', $file_basename);
                 $order_id = $parts[0];
                 $txt_file = $printer_spool . $order_id . ".txt";
                 
@@ -230,21 +237,24 @@ switch ($action) {
 
                 $is_fire = (strpos($content, ' FS') !== false || strpos($content, 'Fire Station') !== false);
 
+                // Use sanitized basename when building destination path
+                $dest_name = $file_basename;
+
                 if ($is_fire) {
                     if (!$fire_busy) {
-                        $dest = $physical_printer_path_fire . $file_to_move;
+                        $dest = rtrim($physical_printer_path_fire, DIRECTORY_SEPARATOR . '/') . DIRECTORY_SEPARATOR . $dest_name;
                         if (@rename($printer_spool . $file_to_move, $dest)) {
-                            log_print($print_log_file, $file_to_move);
-                            $moved_files[] = ['file' => $file_to_move, 'station' => 'Fire'];
+                            log_print($print_log_file, $dest_name);
+                            $moved_files[] = ['file' => $dest_name, 'station' => 'Fire'];
                             usleep(500000); // 0.25s delay to guarantee FS/Network write completes
                         }
                     }
                 } else { // Not a fire station order
                     if (!$main_busy) {
-                        $dest = $physical_printer_path . $file_to_move;
+                        $dest = rtrim($physical_printer_path, DIRECTORY_SEPARATOR . '/') . DIRECTORY_SEPARATOR . $dest_name;
                         if (@rename($printer_spool . $file_to_move, $dest)) {
-                            log_print($print_log_file, $file_to_move);
-                            $moved_files[] = ['file' => $file_to_move, 'station' => 'Main'];
+                            log_print($print_log_file, $dest_name);
+                            $moved_files[] = ['file' => $dest_name, 'station' => 'Main'];
                             usleep(500000); // 0.25s delay to guarantee FS/Network write completes
                         }
                     }
@@ -370,10 +380,12 @@ switch ($action) {
         break;
 
     case 'retry_print':
-        $filename = $_GET['file'] ?? '';
-        if (!$filename) die(json_encode(['status'=>'error', 'message'=>'No file specified']));
-        $parts = explode('-', $filename); 
-        if (count($parts) < 2) die(json_encode(['status'=>'error', 'message'=>'Invalid filename format']));
+        $filename_raw = $_GET['file'] ?? '';
+        if (!$filename_raw) die(json_encode(['status'=>'error', 'message'=>'No file specified']));
+        // Sanitize any path info - only allow basename
+        $filename = basename($filename_raw);
+        if (strpos($filename, '-') === false) die(json_encode(['status'=>'error', 'message'=>'Invalid filename format']));
+        $parts = explode('-', $filename);
         $photo_id = $parts[1];
         $raw_path = $base_dir . "/photos/" . $date_path . "/raw/" . $photo_id . ".jpg";
         if (file_exists($raw_path)) {
