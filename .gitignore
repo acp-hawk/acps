@@ -68,6 +68,7 @@ config/alleycat-photo-6fc37f1db550.json
 config/client_secret_949668379646-m71aoeli2lersm518t9u15ee5lm27hfr.apps.googleusercontent.com.json
 config/alleycat-photo-6fc37f1db550.json
 config/google/credentials.json
+config/token.json
 config/hooker.rdp
 config/google/token.json
 dist/
