@@ -4,6 +4,7 @@
 
 header('Content-Type: application/json');
 require_once __DIR__ . '/../../admin/config.php';
+require_once __DIR__ . '/print_variant.php';
 
 ini_set('memory_limit', '-1');
 set_time_limit(0);
@@ -184,10 +185,17 @@ function acp_parse_receipt_items(array $lines): array {
             } else {
                 $prod_code = 'UNK';
             }
+            $variant = 'normal';
+            if (stripos($item_name, 'composite') !== false) {
+                $variant = 'composite';
+            } elseif (stripos($item_name, 'santa') !== false) {
+                $variant = 'santa';
+            }
             $items[] = [
                 'prod_code' => $prod_code,
                 'photo_id'  => $photo_id,
-                'quantity'  => $qty
+                'quantity'  => $qty,
+                'variant'   => $variant
             ];
         }
     }
@@ -379,14 +387,16 @@ if ($action === 'paid') {
         if ($prod_code !== 'EML' && $shouldAutoPrint) {
             $sourcefile = $baseDir . '/' . $date_path . '/raw/' . $photo_id . '.jpg';
             if (file_exists($sourcefile)) {
+                $variant = $item['variant'] ?? 'normal';
                 $orientation = 'V';
                 $imgInfo = @getimagesize($sourcefile);
-                if ($imgInfo && isset($imgInfo[0], $imgInfo[1])) {
+                if ($variant === 'normal' && $imgInfo && isset($imgInfo[0], $imgInfo[1])) {
                     $orientation = ($imgInfo[0] > $imgInfo[1]) ? 'H' : 'V';
                 }
+                $darkroomCode = acp_darkroom_product_code($prod_code, $orientation, $variant);
 
                 for ($i = 1; $i <= $quantity; $i++) {
-                    $filename = sprintf("%s-%s-%s%s-%d.jpg", $orderID, $photo_id, $prod_code, $orientation, $i);
+                    $filename = sprintf("%s-%s-%s-%d.jpg", $orderID, $photo_id, $darkroomCode, $i);
                     if (acp_watermark_image($sourcefile, $printer_spool . $filename)) {
                         $copiedFiles[] = $filename;
                         acp_log_event($orderID, "PRINT_QUEUED: $filename (qty=$i/$quantity, code=$prod_code, orient=$orientation)");
@@ -510,4 +520,3 @@ echo json_encode([
     'email_raw'       => $emailRaw,
     'receipt'         => nl2br(htmlspecialchars($receiptData, ENT_QUOTES, 'UTF-8')),
 ]);
-

@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Santa Cart Modal Mock-up</title>
+<style>
+:root{--bg:#070908;--panel:#171b19;--panel2:#202522;--line:#3b443e;--gold:#e9bd4f;--red:#c92c2f;--green:#2ca15d;--cream:#fff7df}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(circle at 50% 0,#54231c 0,#170e0e 30%,#050606 78%);font-family:Inter,Segoe UI,Arial,sans-serif;color:#fff;padding:24px}
+.shell{max-width:1240px;margin:auto;border:1px solid #d1292b;border-radius:16px;padding:18px;background:linear-gradient(135deg,#121412,#060707);box-shadow:0 0 0 1px #401514,0 22px 70px #000b;position:relative;overflow:hidden}
+.shell:before,.shell:after{content:"";position:absolute;width:70px;height:70px;background:radial-gradient(circle at 25px 30px,#d3152a 0 8px,transparent 9px),radial-gradient(circle at 42px 22px,#d3152a 0 8px,transparent 9px),linear-gradient(125deg,transparent 45%,#2d8f50 46% 54%,transparent 55%);opacity:.9;pointer-events:none}.shell:before{left:8px;top:5px}.shell:after{right:8px;top:5px;transform:scaleX(-1)}
+.close{position:absolute;right:12px;top:10px;width:42px;height:42px;border-radius:50%;background:#ff2027;color:white;font-size:28px;font-weight:800;display:grid;place-items:center;z-index:3}
+.modal{display:grid;grid-template-columns:43% 57%;min-height:720px;border:1px solid #252b27;border-radius:10px;background:#101211;overflow:hidden}
+.controls{padding:22px 18px 18px;background:linear-gradient(180deg,#171b19,#101211);border-right:1px solid #303630;display:flex;flex-direction:column;gap:13px}.eyebrow{font-size:12px;letter-spacing:2px;color:#f1c762;font-weight:800}.title{font-size:27px;font-weight:900;margin:0;color:var(--cream)}.title span{color:#e75249}.note{color:#b8c0b8;font-size:12px;font-style:italic;margin-top:-6px}.discount{border:1px solid #cf4438;border-radius:9px;padding:13px;background:#171a18}.discount h3{margin:0 0 8px;color:#ff5546;font-size:17px}.discount p{margin:4px 0;color:#e9be45;font-size:12px;font-weight:800}.digital{display:flex;align-items:center;gap:12px;padding:12px;border:1px solid #313a34;border-radius:9px;background:#1b201d}.mail{font-size:25px;color:#37d587}.digital strong{display:block;font-size:16px}.digital small{color:#e7bd49;font-weight:700}.switch{margin-left:auto;width:54px;height:30px;border-radius:30px;background:#414742;padding:3px}.switch i{display:block;width:24px;height:24px;border-radius:50%;background:#fff}.switch.on{background:#1aa35e}.switch.on i{margin-left:24px}.section{font-size:13px;font-weight:900;letter-spacing:1.5px;border-bottom:1px solid #38403a;padding-bottom:7px}.products{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}.product{border:1px solid #38423a;border-radius:10px;padding:11px;background:#202521;min-height:112px}.product.selected{border-color:#e8bd4f;box-shadow:0 0 0 1px #805e20 inset;background:linear-gradient(145deg,#2a2a1d,#202521)}.product b{font-size:20px}.product .price{float:right;color:#27d77d;font-weight:900;font-size:17px}.product small{display:block;margin-top:8px;color:#e9bc4b;font-weight:800;font-size:11px}.product button{margin-top:11px;border:1px solid #8c1c1d;background:#0a0b0a;color:#fff;border-radius:7px;padding:5px 11px;font-weight:900}.product.selected button{background:#d49d2f;color:#17120a;border-color:#ffe19a}.pitch{margin-top:auto;border:1px solid #715a27;border-radius:10px;padding:12px;background:linear-gradient(135deg,#332617,#171914)}.pitch strong{font-size:17px;color:#ffd66c}.pitch p{font-size:12px;line-height:1.45;color:#e6dec3;margin:7px 0 0}.actions{display:grid;grid-template-columns:2fr 1fr;gap:10px}.actions button{height:50px;border:0;border-radius:8px;font-size:14px;font-weight:900;letter-spacing:1px}.add{background:#26d67d;color:#06150d}.cancel{background:transparent;color:#aaa;border:1px solid #4a514d!important}
+.preview{padding:24px;background:radial-gradient(circle at 50% 35%,#272a26,#090b09 70%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px}.preview h2{margin:0;text-align:center;color:#ffe19b;font-family:Georgia,serif;font-size:25px}.preview .sub{font-size:12px;color:#cfd7cd;text-align:center;margin-top:-7px}.sheet{width:min(430px,88%);aspect-ratio:4/5;border:7px solid #271910;border-radius:5px;box-shadow:0 0 0 1px #d8ad4b,0 16px 40px #000;overflow:hidden;background:#162017;position:relative}.sheet img{width:100%;height:100%;display:block;object-fit:cover}.sheet:after{content:"SANTA COMPOSITE PREVIEW";position:absolute;left:12px;bottom:10px;color:#fff4cf;font-size:10px;letter-spacing:1.2px;background:#1b1b16aa;padding:4px 6px;border-radius:3px}.legend{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;color:#d1d9cf;font-size:11px}.tag{border:1px solid #52634e;border-radius:20px;padding:5px 9px;background:#172019}.tag b{color:#f2c85c}.fine{font-size:11px;color:#9da89f;text-align:center;max-width:440px}
+@media(max-width:820px){body{padding:8px}.modal{grid-template-columns:1fr}.controls{border-right:0;border-bottom:1px solid #303630}.preview{min-height:520px}.shell{padding:10px}.sheet{width:min(420px,82vw)}}
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="close">×</div>
+  <div class="modal">
+    <section class="controls">
+      <div class="eyebrow">SANTA COLLECTION • HAWKSNEST 2026</div>
+      <h1 class="title">Choose your <span>Christmas</span> keepsake</h1>
+      <div class="note">Santa styling and composite preview appear only for the Santa category.</div>
+      <div class="discount"><h3>DISCOUNTS</h3><p>• 4×6: $8 each — or 5 for $25</p><p>• 5×7: $12 each — or 3 for $30</p><p>• Digital image: $15.00</p><p>• Santa composite: one special 8×10 keepsake</p></div>
+      <div class="digital"><div class="mail">✉</div><div><strong>GET THE DIGITAL IMAGE</strong><small>High-resolution file sent to your email</small></div><div class="switch"><i></i></div></div>
+      <div class="section">SELECT SANTA PRINTS</div>
+      <div class="products">
+        <div class="product"><b>5×7VS</b><span class="price">$12</span><small>Vertical Santa print</small><button>− 0 +</button></div>
+        <div class="product"><b>8×10VS</b><span class="price">$20</span><small>Full-size Santa portrait</small><button>− 0 +</button></div>
+        <div class="product selected"><b>8×10VCS</b><span class="price">$25</span><small>Composite: 5×7 + 3×5 + five 2×3 keepsakes</small><button>− 1 +</button></div>
+        <div class="product"><b>4×7VS</b><span class="price">$8</span><small>Small Santa portrait</small><button>− 0 +</button></div>
+      </div>
+      <div class="pitch"><strong>Get your Santa composite photo!</strong><p>One beautiful 8×10 keepsake with a large portrait, a second framed view, and five mini copies for family and friends.</p></div>
+      <div class="actions"><button class="add">ADD TO CART</button><button class="cancel">CANCEL</button></div>
+    </section>
+    <section class="preview">
+      <h2>Your Santa composite</h2><div class="sub">A visual preview of the keepsake Darkroom will print</div>
+      <div class="sheet"><img src="assets/composite-reference.jpg" alt="Santa composite reference preview"></div>
+      <div class="legend"><span class="tag"><b>8×10</b> portrait sheet</span><span class="tag"><b>7</b> framed photo placements</span><span class="tag"><b>Santa</b> collection</span></div>
+      <div class="fine">Preview only. The final print is produced by the existing Darkroom workflow using the approved seasonal border assets.</div>
+    </section>
+  </div>
+</div>
+</body>
+</html>
