@@ -5,17 +5,37 @@ $Cart = new Shopping_Cart('shopping_cart');
 
 $dirname = "photos/";
 $date_path = date('Y/m/d');
+$santaVariants = $_SESSION['santa_variants'] ?? [];
 
 // Clear cart handler
-if (isset($_GET['a']) && $_GET['a']=='clear'){ $Cart->clearCart(); }
+if (isset($_GET['a']) && $_GET['a']=='clear'){
+  $Cart->clearCart();
+  $_SESSION['santa_variants'] = [];
+  $santaVariants = [];
+}
 
 // Handle post updates
 if (isset($_POST['photoID'])) {
   $photoID = $_POST['photoID'];
-  $Cart->setItemQuantity('4x6-'.$photoID, intval($_POST['4x6'] ?? 0));
-  $Cart->setItemQuantity('5x7-'.$photoID, intval($_POST['5x7'] ?? 0));
-  $Cart->setItemQuantity('8x10-'.$photoID, intval($_POST['8x10'] ?? 0));
+  $isSanta = (($_POST['santa'] ?? '0') === '1');
+  $qty4 = intval($_POST['4x6'] ?? 0);
+  $qty5 = intval($_POST['5x7'] ?? 0);
+  $qty8 = intval($_POST['8x10'] ?? 0);
+  $qtyVcs = $isSanta ? intval($_POST['8x10vcs'] ?? 0) : 0;
+  $Cart->setItemQuantity('4x6-'.$photoID, $qty4);
+  $Cart->setItemQuantity('5x7-'.$photoID, $qty5);
+  $Cart->setItemQuantity('8x10-'.$photoID, $qty8 + $qtyVcs);
   $Cart->setItemQuantity('EML-'.$photoID, isset($_POST['EML']) ? 1 : 0);
+  if ($isSanta && ($qty5 > 0 || $qty8 > 0 || $qtyVcs > 0)) {
+    $santaVariants[$photoID] = [
+      '5x7' => $qty5,
+      '8x10' => $qty8,
+      '8x10vcs' => $qtyVcs,
+    ];
+  } else {
+    unset($santaVariants[$photoID]);
+  }
+  $_SESSION['santa_variants'] = $santaVariants;
   $Cart->save();
 }
 ?>
@@ -168,7 +188,7 @@ foreach ($items as $order_code=>$quantity):
         </div>
         <div class="price"><?php echo $price_display; ?></div>
       </div>
-      <a href="#" onclick="window.top.editCart('cart_add.php?p=<?php echo $dirname.$date_path.'/numbered/'.$Cart->getImageName($order_code); ?>'); return false;" class="thumb-wrapper">
+      <a href="#" onclick="window.top.editCart('cart_add.php?p=<?php echo $dirname.$date_path.'/numbered/'.$Cart->getImageName($order_code); ?>&santa=<?php echo isset($santaVariants[$pid]) ? '1' : '0'; ?>'); return false;" class="thumb-wrapper">
         <div class="thumb-square">
           <img src="<?php echo $dirname.$date_path.'/numbered/'.$Cart->getImageName($order_code); ?>" class="item-thumb" alt="photo" />
         </div>

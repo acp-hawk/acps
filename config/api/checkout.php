@@ -22,6 +22,7 @@ use Square\Legacy\Environment;
 header('Content-Type: application/json');
 require_once __DIR__ . '/../../admin/config.php';
 include(__DIR__ . '/../../shopping_cart.class.php');
+require_once __DIR__ . '/print_variant.php';
 
 // Initialize
 if (session_status() === PHP_SESSION_NONE) session_start();
@@ -226,11 +227,25 @@ $message .= "ITEMS ORDERED:\r\n-----------------------------\r\n";
 
 // Cart Items
 $items = $Cart->getItems();
+$santaVariants = $_SESSION['santa_variants'] ?? [];
 foreach ($items as $order_code => $quantity) {
     $price = $Cart->getItemPrice($order_code);
     $total_price += ($quantity * $price);
     $imgID = method_exists($Cart, 'getImageID') ? $Cart->getImageID($order_code) : getImageID_Fallback($order_code);
-    $message .= "[$quantity] " . $Cart->getItemName($order_code) . " ($imgID)\r\n";
+    [$prod_code] = explode('-', $order_code);
+    $photoSanta = $santaVariants[$imgID] ?? [];
+    if ($prod_code === '5x7' && !empty($photoSanta['5x7'])) {
+        $message .= "[" . (int)$photoSanta['5x7'] . "] 5x7 Santa Print ($imgID)\r\n";
+    } elseif ($prod_code === '8x10' && (!empty($photoSanta['8x10']) || !empty($photoSanta['8x10vcs']))) {
+        if (!empty($photoSanta['8x10'])) {
+            $message .= "[" . (int)$photoSanta['8x10'] . "] 8x10 Santa Print ($imgID)\r\n";
+        }
+        if (!empty($photoSanta['8x10vcs'])) {
+            $message .= "[" . (int)$photoSanta['8x10vcs'] . "] 8x10 Santa Composite ($imgID)\r\n";
+        }
+    } else {
+        $message .= "[$quantity] " . $Cart->getItemName($order_code) . " ($imgID)\r\n";
+    }
 }
 
 $message .= "-----------------------------\r\nVisit us online:\r\nhttp://www.alleycatphoto.net\r\n";
@@ -337,16 +352,30 @@ if ($isPaid) {
             if ($prod_code !== 'EML' && $quantity > 0) {
                 $sourcefile = $dirname . $date_path . "/raw/$photo_id.jpg";
                 if (file_exists($sourcefile)) {
+                    $photoSanta = $santaVariants[$photo_id] ?? [];
+                    $printVariants = [['variant' => 'normal', 'quantity' => (int)$quantity]];
+                    if ($prod_code === '5x7' && !empty($photoSanta['5x7'])) {
+                        $printVariants = [['variant' => 'santa', 'quantity' => (int)$photoSanta['5x7']]];
+                    } elseif ($prod_code === '8x10' && (!empty($photoSanta['8x10']) || !empty($photoSanta['8x10vcs']))) {
+                        $printVariants = [];
+                        if (!empty($photoSanta['8x10'])) $printVariants[] = ['variant' => 'santa', 'quantity' => (int)$photoSanta['8x10']];
+                        if (!empty($photoSanta['8x10vcs'])) $printVariants[] = ['variant' => 'composite', 'quantity' => (int)$photoSanta['8x10vcs']];
+                    }
                     $orientation = 'V';
                     $imgInfo = @getimagesize($sourcefile);
                     if ($imgInfo && isset($imgInfo[0], $imgInfo[1])) {
                         $orientation = ($imgInfo[0] > $imgInfo[1]) ? 'H' : 'V';
                     }
 
-                    for ($i = 1; $i <= $quantity; $i++) {
-                        $filename = sprintf("%s-%s-%s%s-%d.jpg", $orderID, $photo_id, $prod_code, $orientation, $i);
-                        acp_watermark_image($sourcefile, $printer_spool . $filename);
-                        usleep(250000); // 0.25 second delay between files to ensure FS/network write completes
+                    foreach ($printVariants as $printVariant) {
+                        $variant = $printVariant['variant'];
+                        $variantQty = $printVariant['quantity'];
+                        $darkroomCode = acp_darkroom_product_code($prod_code, $orientation, $variant);
+                        for ($i = 1; $i <= $variantQty; $i++) {
+                            $filename = sprintf("%s-%s-%s-%d.jpg", $orderID, $photo_id, $darkroomCode, $i);
+                            acp_watermark_image($sourcefile, $printer_spool . $filename);
+                            usleep(250000); // 0.25 second delay between files to ensure FS/network write completes
+                        }
                     }
                 }
             }
