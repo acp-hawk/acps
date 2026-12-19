@@ -110,7 +110,11 @@ function acp_watermark_image($source, $dest) {
     imagecopy($photo, $res_stamp, $pw - $target_w - 40, $ph - $target_h - 40, 0, 0, $target_w, $target_h);
     
     $success = imagejpeg($photo, $dest, 85);
-    
+
+    imagedestroy($res_stamp);
+    imagedestroy($stamp);
+    imagedestroy($photo);
+    clearstatcache(true, $dest);
 
     
     return $success;
@@ -178,7 +182,9 @@ function acp_parse_receipt_items(array $lines): array {
             $qty       = intval($m[1]);
             $item_name = trim($m[2]);
             $photo_id  = trim($m[3]);
-            if (preg_match('/(\d+x\d+)/', $item_name, $size)) {
+            if (stripos($item_name, 'santa') !== false && stripos($item_name, 'email') !== false) {
+                $prod_code = 'EML';
+            } elseif (preg_match('/(\d+x\d+)/', $item_name, $size)) {
                 $prod_code = $size[1];
             } elseif (stripos($item_name, 'email') !== false) {
                 $prod_code = 'EML';
@@ -186,7 +192,9 @@ function acp_parse_receipt_items(array $lines): array {
                 $prod_code = 'UNK';
             }
             $variant = 'normal';
-            if (stripos($item_name, 'composite') !== false) {
+            if (stripos($item_name, 'santa') !== false && stripos($item_name, 'email') !== false) {
+                $variant = 'santa_email';
+            } elseif (stripos($item_name, 'composite') !== false) {
                 $variant = 'composite';
             } elseif (stripos($item_name, 'santa') !== false) {
                 $variant = 'santa';
@@ -351,6 +359,23 @@ $emailRaw       = null;
 
 if ($action === 'email') {
     // Direct manual email trigger from console
+    $hasNormalDigital = false;
+    foreach ($items as $item) {
+        if ($item['prod_code'] === 'EML' && ($item['variant'] ?? 'normal') !== 'santa_email' && $item['quantity'] > 0) {
+            $hasNormalDigital = true;
+            break;
+        }
+    }
+    if (!$hasNormalDigital) {
+        acp_log_event($orderID, "EMAIL_SKIPPED_SANTA_ONLY");
+        echo json_encode([
+            'status' => 'success',
+            'message' => "Google email skipped for Santa-only digital order #$orderID.",
+            'email_attempted' => false,
+            'email_success' => true,
+        ]);
+        exit;
+    }
     $emailResult = acp_send_digital_email($orderID);
     if ($emailResult['success']) {
         acp_log_event($orderID, "EMAIL_OK");
@@ -382,12 +407,32 @@ if ($action === 'paid') {
         $prod_code = $item['prod_code'];
         $photo_id  = $item['photo_id'];
         $quantity  = $item['quantity'];
+        $variant   = $item['variant'] ?? 'normal';
 
         // 1. Handle Printer Spooling
-        if ($prod_code !== 'EML' && $shouldAutoPrint) {
+        if ($prod_code === 'EML' && $variant === 'santa_email' && $shouldAutoPrint) {
+            $sourcefile = $baseDir . '/' . $date_path . '/raw/' . $photo_id . '.jpg';
+            if (file_exists($sourcefile) && $user_email !== '') {
+                for ($i = 1; $i <= $quantity; $i++) {
+                    $darkroomCode = acp_darkroom_product_code('5x7', 'V', 'santa_email');
+                    $filename = sprintf("%s-%s-%s-%d.jpg", $orderID, $photo_id, $darkroomCode, $i);
+                    $destfile = $printer_spool . $filename;
+                    $watermark_ok = acp_watermark_image($sourcefile, $destfile);
+                    $metadata_ok = $watermark_ok && acp_set_user_comment($destfile, $user_email);
+                    if ($metadata_ok) {
+                        $copiedFiles[] = $filename;
+                        acp_log_event($orderID, "SANTA_EMAIL_PRINT_QUEUED: $filename (email=$user_email)");
+                        usleep(500000);
+                    } else {
+                        $failure = $watermark_ok ? 'EXIFTOOL_OR_USERCOMMENT' : 'WATERMARK_OR_SOURCE';
+                        acp_log_event($orderID, "SANTA_EMAIL_METADATA_ERROR: $filename ($failure; file_preserved_for_spooler_retry; source_exists=" . (file_exists($sourcefile) ? 'yes' : 'no') . ")");
+                    }
+                }
+                file_put_contents($printer_spool . $orderID . ".txt", $receiptData, FILE_APPEND);
+            }
+        } elseif ($prod_code !== 'EML' && $shouldAutoPrint) {
             $sourcefile = $baseDir . '/' . $date_path . '/raw/' . $photo_id . '.jpg';
             if (file_exists($sourcefile)) {
-                $variant = $item['variant'] ?? 'normal';
                 $orientation = 'V';
                 $imgInfo = @getimagesize($sourcefile);
                 if ($variant === 'normal' && $imgInfo && isset($imgInfo[0], $imgInfo[1])) {
@@ -409,7 +454,7 @@ if ($action === 'paid') {
         }
 
         // 2. Handle Mailer Spooling
-        if ($user_email !== '') {
+        if ($prod_code === 'EML' && $variant !== 'santa_email' && $user_email !== '') {
             $emailAttempted = true;
             $order_mail_dir = $mailer_spool . $orderID . "/";
             if (!is_dir($order_mail_dir)) mkdir($order_mail_dir, 0777, true);

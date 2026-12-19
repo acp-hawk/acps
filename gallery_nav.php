@@ -24,6 +24,12 @@ $displayMode = "all";
 $cat_raw = file_get_contents(__DIR__ . '/admin/categories.txt'); 
 $cat = unserialize($cat_raw); 
 
+// Santa (category 005) is available only from the Fire Station host/IP.
+$ip_fire = getenv('IP_FIRE') ?: '192.168.2.126';
+$remote_ip = $_SERVER['REMOTE_ADDR'] ?? '';
+$http_host = preg_replace('/:\d+$/', '', $_SERVER['HTTP_HOST'] ?? '');
+$is_fire_station = ($remote_ip === $ip_fire || $http_host === $ip_fire);
+
 if( isset($_POST['display_group']) )
 {
     $displayGroup = $_POST['display_group'];
@@ -33,6 +39,10 @@ if( isset($_POST['display_group']) )
 	}else{
 		$displayGroup = "001";
 	}	
+}
+
+if (!$is_fire_station && (string)$displayGroup === '005') {
+	$displayGroup = '001';
 }
 
 //Check to see type of gallery to display
@@ -201,7 +211,7 @@ function RightMouseDown() { return false;}
     <?php
 	foreach($cat as $key=>$value)
 	{
-		if(trim($value)<>""){
+		if(trim($value)<>"" && ($is_fire_station || (string)$key !== '005')){
 			?>
         <option value="<?php echo $key;?>"<?php if ($displayGroup == $key) { echo " selected"; } ?>><?php echo $value;?></option>    
             <?php

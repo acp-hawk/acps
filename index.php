@@ -10,7 +10,7 @@ if (session_status() === PHP_SESSION_NONE) { session_start(); }
 
   <link rel="stylesheet" type="text/css" href="/public/assets/css/acps.css">
   <script src="/public/assets/js/jquery-3.2.1.min.js"></script>
-  <script src="/public/assets/js/acps_modal.js"></script>
+  <script src="/public/assets/js/acps_modal.js?v=20261218"></script>
 
   <style>
     :root{

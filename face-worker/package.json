@@ -1,0 +1,24 @@
+{
+  "name": "acps-face-worker",
+  "version": "1.0.0",
+  "private": true,
+  "main": "worker.js",
+  "scripts": {
+    "start": "node worker.js"
+  },
+  "engines": {
+    "node": ">=12"
+  },
+  "dependencies": {
+    "@vladmandic/face-api": "^1.7.15",
+    "@tensorflow/tfjs": "^4.22.0",
+    "@tensorflow/tfjs-backend-wasm": "^4.22.0",
+    "better-sqlite3": "^12.4.1",
+    "dotenv": "^16.4.7",
+    "sharp": "^0.34.5"
+  },
+  "allowScripts": {
+    "better-sqlite3@12.11.1": true,
+    "sharp@0.34.5": true
+  }
+}
