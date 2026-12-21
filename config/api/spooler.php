@@ -16,7 +16,6 @@ if (!file_exists($autoload)) {
     exit;
 }
 require_once $autoload;
-try { $dotenv = Dotenv\Dotenv::createImmutable(realpath(__DIR__ . '/../../')); $dotenv->safeLoad(); } catch (Exception $e) {}
 
 // Paths
 $base_dir = realpath(__DIR__ . '/../../');
@@ -74,9 +73,18 @@ function get_valid_token($credPath, $tokenPath) {
     global $base_dir;
     if (!file_exists($tokenPath)) return null;
     $token = json_decode(file_get_contents($tokenPath), true);
+    if (!is_array($token) || !isset($token['created']) || !is_numeric($token['created'])) {
+        error_log('Spooler: Invalid OAuth token file.');
+        return null;
+    }
     if (($token['created'] + ($token['expires_in'] ?? 3600) - 60) < time()) {
         if (!file_exists($credPath)) return null;
-        $creds = json_decode(file_get_contents($credPath), true)['installed'];
+        $credentials = json_decode(file_get_contents($credPath), true);
+        $creds = is_array($credentials) ? ($credentials['installed'] ?? null) : null;
+        if (!is_array($creds) || empty($creds['client_id']) || empty($creds['client_secret'])) {
+            error_log('Spooler: Invalid OAuth credentials file.');
+            return null;
+        }
         $ch = curl_init('https://oauth2.googleapis.com/token');
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
         curl_setopt($ch, CURLOPT_CAINFO, $base_dir . '/cacert.pem');
@@ -94,6 +102,10 @@ function get_valid_token($credPath, $tokenPath) {
         } else {
             return null;
         }
+    }
+    if (empty($token['access_token']) || !is_string($token['access_token'])) {
+        error_log('Spooler: OAuth token file has no access token.');
+        return null;
     }
     return $token['access_token'];
 }

@@ -23,13 +23,40 @@ if (!function_exists('acps_env')) {
             [$key, $value] = array_map('trim', explode('=', $line, 2));
             if ($key === '' || !preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $key)) continue;
             $value = trim($value);
-            if (strlen($value) >= 2 &&
-                (($value[0] === '"' && $value[-1] === '"') ||
-                 ($value[0] === "'" && $value[-1] === "'"))) {
-                $value = substr($value, 1, -1);
-                $value = str_replace(['\\"', '\\\\'], ['"', '\\'], $value);
+            $first = $value[0] ?? '';
+            if ($first === '"' || $first === "'") {
+                $escaped = false;
+                $closingQuote = null;
+                for ($i = 1, $length = strlen($value); $i < $length; $i++) {
+                    if ($value[$i] === $first && !$escaped) {
+                        $closingQuote = $i;
+                        break;
+                    }
+                    if ($value[$i] === '\\' && !$escaped) {
+                        $escaped = true;
+                    } else {
+                        $escaped = false;
+                    }
+                }
+                if ($closingQuote === null) {
+                    error_log('Invalid .env syntax for ' . $key . ' in ' . basename($path) . ': unmatched quote.');
+                    continue;
+                }
+                $trailing = trim(substr($value, $closingQuote + 1));
+                if ($trailing !== '' && $trailing[0] !== '#') {
+                    error_log('Invalid .env syntax for ' . $key . ' in ' . basename($path) . ': unexpected text after quoted value.');
+                    continue;
+                }
+                $value = substr($value, 1, $closingQuote - 1);
+                if ($first === '"') {
+                    $value = str_replace(['\\"', '\\\\'], ['"', '\\'], $value);
+                }
             } else {
                 $value = preg_replace('/\s+#.*$/', '', $value) ?? $value;
+                if (preg_match('/\s/', trim($value))) {
+                    error_log('Invalid .env syntax for ' . $key . ' in ' . basename($path) . ': quote values containing whitespace.');
+                    continue;
+                }
             }
             if (!array_key_exists($key, $_ENV) && getenv($key) === false) {
                 $_ENV[$key] = $value;

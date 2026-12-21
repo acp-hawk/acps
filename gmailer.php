@@ -288,16 +288,25 @@ function get_valid_token($credPath, $tokenPath) {
 }
 
 function get_oauth_token() {
-    global $order_id;
+    global $order_id, $credentialsPath;
     
     $client_id = getenv('GC_CLIENT_ID');
     $client_secret = getenv('GC_CLIENT_SECRET');
     $refresh_token = getenv('GC_REFRESH_TOKEN');
     
-    acp_log_event($order_id, "OAUTH_DEBUG: Checking environment variables...");
-    acp_log_event($order_id, "OAUTH_DEBUG: GC_CLIENT_ID present=" . (!empty($client_id) ? "yes" : "no"));
-    acp_log_event($order_id, "OAUTH_DEBUG: GC_CLIENT_SECRET present=" . (!empty($client_secret) ? "yes" : "no"));
-    acp_log_event($order_id, "OAUTH_DEBUG: GC_REFRESH_TOKEN present=" . (!empty($refresh_token) ? "yes" : "no"));
+    if (!$client_id || !$client_secret) {
+        $credential_data = is_file($credentialsPath)
+            ? json_decode(file_get_contents($credentialsPath), true)
+            : null;
+        $oauth_client = is_array($credential_data)
+            ? ($credential_data['installed'] ?? $credential_data['web'] ?? null)
+            : null;
+        if (is_array($oauth_client)) {
+            $client_id = $client_id ?: ($oauth_client['client_id'] ?? null);
+            $client_secret = $client_secret ?: ($oauth_client['client_secret'] ?? null);
+            acp_log_event($order_id, "OAUTH_DEBUG: Using client credentials from credentials.json");
+        }
+    }
     
     // If refresh token not in .env, try to get it from token.json
     if (!$refresh_token) {
@@ -310,9 +319,13 @@ function get_oauth_token() {
             }
         }
     }
+
+    acp_log_event($order_id, "OAUTH_DEBUG: OAuth client ID present=" . (!empty($client_id) ? "yes" : "no"));
+    acp_log_event($order_id, "OAUTH_DEBUG: OAuth client secret present=" . (!empty($client_secret) ? "yes" : "no"));
+    acp_log_event($order_id, "OAUTH_DEBUG: Refresh token present=" . (!empty($refresh_token) ? "yes" : "no"));
     
     if (!$client_id || !$client_secret || !$refresh_token) {
-        acp_log_event($order_id, "OAUTH_SKIP: Missing OAuth config in .env or token.json");
+        acp_log_event($order_id, "OAUTH_SKIP: Missing OAuth client credentials or refresh token");
         return null;
     }
     
