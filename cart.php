@@ -26,11 +26,12 @@ if (isset($_POST['photoID'])) {
   $Cart->setItemQuantity('5x7-'.$photoID, $qty5);
   $Cart->setItemQuantity('8x10-'.$photoID, $qty8 + $qtyVcs);
   $Cart->setItemQuantity('EML-'.$photoID, isset($_POST['EML']) ? 1 : 0);
-  if ($isSanta && ($qty5 > 0 || $qty8 > 0 || $qtyVcs > 0)) {
+  if ($isSanta && ($qty5 > 0 || $qty8 > 0 || $qtyVcs > 0 || isset($_POST['EML']))) {
     $santaVariants[$photoID] = [
       '5x7' => $qty5,
       '8x10' => $qty8,
       '8x10vcs' => $qtyVcs,
+      'santa' => true,
     ];
   } else {
     unset($santaVariants[$photoID]);
@@ -45,7 +46,7 @@ if (isset($_POST['photoID'])) {
 <meta charset="utf-8">
 <title>PhotoStation Cart</title>
 <script src="/public/assets/js/jquery-3.2.1.min.js"></script>
-<script src="/public/assets/js/acps_modal.js"></script>
+<script src="/public/assets/js/acps_modal.js?v=20261218"></script>
 <style>
 body,td,th{font-family:'Poppins', -apple-system, system-ui, sans-serif;color:#eee;font-size:12px;}
 body{background-color:#2b2b2b;margin:0;padding:0;}

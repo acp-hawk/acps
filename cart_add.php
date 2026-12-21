@@ -103,13 +103,165 @@ if ($isSanta) {
         }
 
         .cart-modal-panel-right img {
-            max-width: 95%;
-            max-height: 95%;
+            max-width: 96%;
+            max-height: 96%;
             width: auto;
             height: auto;
             object-fit: contain;
             box-shadow: 0 0 30px rgba(0,0,0,0.5);
         }
+
+        .also-like-rail {
+            display: none;
+            flex: 0 0 135px;
+            height: 100%;
+            min-height: 0;
+            padding: 8px;
+            background: #101010;
+            border-left: 1px solid #282828;
+            border-right: 1px solid #282828;
+            flex-direction: column;
+            gap: 8px;
+            overflow-y: auto;
+        }
+
+        .also-like-header {
+            flex: 0 0 auto;
+            color: var(--color-bundle);
+            text-align: center;
+            font-size: 0.68rem;
+            font-weight: 700;
+            letter-spacing: 0.8px;
+            text-transform: uppercase;
+            line-height: 1.2;
+            padding-bottom: 6px;
+            border-bottom: 1px solid #2a2a2a;
+        }
+
+        .also-like-header i { margin-right: 4px; }
+
+        .also-like-card {
+            position: relative;
+            display: block;
+            width: 100%;
+            flex: 1 1 0;
+            min-height: 78px;
+            max-height: 118px;
+            border: 1.5px solid #333;
+            border-radius: 8px;
+            overflow: hidden;
+            background: #000;
+            cursor: pointer;
+            padding: 0;
+            transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+        }
+
+        .also-like-card:hover,
+        .also-like-card:active {
+            border-color: var(--color-primary);
+            box-shadow: 0 0 12px rgba(0, 230, 118, 0.28);
+            transform: translateY(-1px);
+        }
+
+        .also-like-card img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            object-position: center 25%;
+            display: block;
+            box-shadow: none;
+        }
+
+        .also-like-id {
+            position: absolute;
+            bottom: 0;
+            inset-inline: 0;
+            background: linear-gradient(transparent, rgba(0,0,0,0.88));
+            color: #fff;
+            font-size: 0.72rem;
+            font-weight: 700;
+            text-align: center;
+            padding: 10px 4px 3px;
+            letter-spacing: 0.5px;
+        }
+
+        .also-like-in-cart {
+            position: absolute;
+            top: 5px;
+            right: 5px;
+            background: var(--color-primary);
+            color: #000;
+            border-radius: 10px;
+            padding: 2px 5px;
+            font-size: 0.58rem;
+            font-weight: 800;
+            line-height: 1.2;
+        }
+
+        .big-preview-stage {
+            flex: 1 1 auto;
+            height: 100%;
+            min-width: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+        }
+
+        .also-like-confirm {
+            display: none;
+            position: absolute;
+            z-index: 30;
+            inset: 0;
+            align-items: center;
+            justify-content: center;
+            background: rgba(0, 0, 0, 0.82);
+            padding: 16px;
+        }
+
+        .also-like-confirm.open { display: flex; }
+
+        .also-like-confirm-box {
+            width: min(420px, 92%);
+            background: #141414;
+            border: 1px solid #333;
+            border-radius: 8px;
+            padding: 16px;
+            text-align: center;
+            box-shadow: 0 14px 40px rgba(0,0,0,0.65);
+        }
+
+        .also-like-confirm-title {
+            color: #fff;
+            font-size: 1.1rem;
+            font-weight: 700;
+            margin-bottom: 12px;
+        }
+
+        .also-like-confirm-actions {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .also-like-confirm-actions button {
+            min-height: 46px;
+            border-radius: 6px;
+            border: 1px solid #444;
+            background: #242424;
+            color: #fff;
+            font-family: var(--font-stack);
+            font-weight: 700;
+            cursor: pointer;
+        }
+
+        .also-like-confirm-actions .save-view {
+            border-color: var(--color-primary);
+            background: var(--color-primary);
+            color: #000;
+        }
+
+        .also-like-confirm-actions .stay-here { background: transparent; }
 
         /* --- Promo Box --- */
         .promo-box {
@@ -465,14 +617,22 @@ if ($isSanta) {
         .santa-preview-title { color: #ffe19b; font-family: Georgia, serif; font-size: clamp(1.1rem, 2vw, 1.65rem); font-weight: 700; text-align: center; }
         .santa-preview-copy, .santa-preview-note { max-width: 460px; color: #cbd5c7; font-size: 0.72rem; line-height: 1.35; text-align: center; }
         .santa-preview-note { color: #9da99e; }
-        .santa-sheet-preview { width: min(92%, 470px); aspect-ratio: 4 / 5; position: relative; overflow: hidden; border: 5px solid #2d2116; background: #152016; box-shadow: 0 0 0 1px #d8ad4b, 0 12px 30px rgba(0,0,0,.55); }
+        .santa-sheet-preview { width: min(92%, 470px); aspect-ratio: 4 / 5; position: relative; overflow: hidden; border: 0; background: #152016; box-shadow: 0 0 0 1px #d8ad4b, 0 12px 30px rgba(0,0,0,.55); }
         .santa-tile { position: absolute; overflow: hidden; background: #162017; }
         .santa-tile > img:first-child { width: 100%; height: 100%; object-fit: cover; display: block; }
         .santa-frame { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; pointer-events: none; }
-        .santa-large { left: 0; bottom: 0; width: 64%; height: 70%; }
-        .santa-top { left: 0; top: 0; width: 64%; height: 29%; }
-        .santa-mini { right: 0; width: 35%; height: 19.2%; }
-        .santa-mini-1 { top: 0; }.santa-mini-2 { top: 20.2%; }.santa-mini-3 { top: 40.4%; }.santa-mini-4 { top: 60.6%; }.santa-mini-5 { top: 80.8%; }
+        /* Darkroom's smaller Santa placements are landscape slots made from portrait frames. Rotate both layers together so the opening and photo stay registered. */
+        .santa-top { left: 0; top: 0; width: 65%; height: calc(30% + 2px); --frame-shift: -2%; }
+        /* 3x5 becomes a 5x3 landscape frame: size portrait first, then rotate. */
+        .santa-top.santa-rotated > .santa-rotated-inner { width: 57.692%; height: 173.333%; }
+        .santa-large { left: 0; bottom: 0; width: 66%; height: calc(70% + 2px); }
+        .santa-mini { right: 0; width: 37.5%; height: calc(20% + 2px); --frame-shift: -2%; }
+        /* 2x3 becomes a 3x2 landscape frame: size portrait first, then rotate. */
+        .santa-mini.santa-rotated > .santa-rotated-inner { width: 66.667%; height: 150%; }
+        .santa-rotated-inner { position: absolute; left: calc(50% + var(--frame-shift, 0%)); top: 50%; transform: translate(-50%, -50%) rotate(-90deg); transform-origin: center; }
+        .santa-rotated-inner > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+        .santa-rotated-inner > .santa-frame { object-fit: fill; }
+        .santa-mini-1 { top: 0; }.santa-mini-2 { top: 20%; }.santa-mini-3 { top: 40%; }.santa-mini-4 { top: 60%; }.santa-mini-5 { top: 80%; }
         .santa-prints .v2-print-card { min-width: 0; }
 
         /* Responsive Fixes */
@@ -480,6 +640,22 @@ if ($isSanta) {
             .cart-modal-wrap { flex-direction: column-reverse; overflow-y: auto; padding: 0.25rem; }
             .cart-modal-panel-left { flex: none; width: 100%; height: auto; border-right: none; padding: 0.25rem; }
             .cart-modal-panel-right { height: 350px; flex: none; }
+            .also-like-rail {
+                order: 2;
+                flex: 0 0 auto;
+                width: 100%;
+                height: auto;
+                max-height: 112px;
+                border-left: none;
+                border-right: none;
+                border-top: 1px solid #282828;
+                flex-direction: row;
+                overflow-x: auto;
+                overflow-y: hidden;
+            }
+            .also-like-header { writing-mode: horizontal-tb; min-width: 92px; align-self: center; border-bottom: none; border-right: 1px solid #2a2a2a; padding: 0 8px 0 0; }
+            .also-like-card { flex: 0 0 96px; min-height: 86px; max-height: 96px; }
+            .big-preview-stage { order: 1; width: 100%; height: 220px; }
             .v2-btn-mini { width: 40px; height: 40px; font-size: 2.2rem; }
             .v2-input-mini { width: 40px; height: 40px; font-size: 1.2rem; }
         }
@@ -611,22 +787,38 @@ if ($isSanta) {
                     </div>
             </form>
         </div>
-        <!-- RIGHT: Big Image -->
+        <!-- RIGHT: Recommendations + Big Image -->
         <div class="right-panel cart-modal-panel-right">
-            <?php if ($isSanta): ?>
-            <div class="santa-preview-panel">
-                <div class="santa-preview-title">Get your Santa composite photo!</div>
-                <div class="santa-preview-copy">One 8×10 keepsake with a large portrait, a second framed view, and five mini copies.</div>
-                <div class="santa-sheet-preview" aria-label="Santa composite preview">
-                    <div class="santa-tile santa-large"><img src="<?php echo htmlspecialchars($thisPhoto); ?>" alt=""><img class="santa-frame" src="/public/5x7 Hawksnest Christmas Photo Border 2026.png" alt=""></div>
-                    <div class="santa-tile santa-top"><img src="<?php echo htmlspecialchars($thisPhoto); ?>" alt=""><img class="santa-frame" src="/public/3x5 Hawksnest Christmas 2026 Photo Border.png" alt=""></div>
-                    <?php for ($i = 0; $i < 5; $i++): ?><div class="santa-tile santa-mini santa-mini-<?php echo $i + 1; ?>"><img src="<?php echo htmlspecialchars($thisPhoto); ?>" alt=""><img class="santa-frame" src="/public/2x3 Hawksnest 2026 Christmas photo frame.png" alt=""></div><?php endfor; ?>
+            <aside id="alsoLikeRail" class="also-like-rail" aria-label="Recommended matching photos">
+                <div class="also-like-header"><i class="fa-solid fa-user-check"></i>You Might Also Like</div>
+            </aside>
+            <div class="big-preview-stage">
+                <?php if ($isSanta): ?>
+                <div class="santa-preview-panel">
+                    <div class="santa-preview-title">Get your Santa composite photo!</div>
+                    <div class="santa-preview-copy">One 8×10 keepsake with a large portrait, a second framed view, and five mini copies.</div>
+                    <div class="santa-sheet-preview" aria-label="Santa composite preview">
+                        <div class="santa-tile santa-large"><img src="<?php echo htmlspecialchars($thisPhoto); ?>" alt=""><img class="santa-frame" src="/public/5x7 Hawksnest Christmas Photo Border 2026.png" alt=""></div>
+                        <div class="santa-tile santa-top santa-rotated"><div class="santa-rotated-inner"><img src="<?php echo htmlspecialchars($thisPhoto); ?>" alt=""><img class="santa-frame" src="/public/3x5 Hawksnest Christmas 2026 Photo Border.png" alt=""></div></div>
+                        <?php for ($i = 0; $i < 5; $i++): ?><div class="santa-tile santa-mini santa-rotated santa-mini-<?php echo $i + 1; ?>"><div class="santa-rotated-inner"><img src="<?php echo htmlspecialchars($thisPhoto); ?>" alt=""><img class="santa-frame" src="/public/2x3 Hawksnest 2026 Christmas photo frame.png" alt=""></div></div><?php endfor; ?>
+                    </div>
+                    <div class="santa-preview-note">Preview only — Darkroom applies the production border and composite at print time.</div>
                 </div>
-                <div class="santa-preview-note">Preview only — Darkroom applies the production border and composite at print time.</div>
+                <?php else: ?>
+                <img src="<?php echo htmlspecialchars($thisPhoto); ?>" alt="Event Photo Preview">
+                <?php endif; ?>
             </div>
-            <?php else: ?>
-            <img src="<?php echo htmlspecialchars($thisPhoto); ?>" alt="Event Photo Preview">
-            <?php endif; ?>
+
+            <div id="alsoLikeConfirm" class="also-like-confirm" role="dialog" aria-modal="true" aria-hidden="true">
+                <div class="also-like-confirm-box">
+                    <div id="alsoLikeConfirmTitle" class="also-like-confirm-title">Unsaved selections</div>
+                    <div class="also-like-confirm-actions">
+                        <button type="button" id="alsoLikeSaveView" class="save-view">Save to Cart &amp; View</button>
+                        <button type="button" id="alsoLikeSwitch">Switch Without Saving</button>
+                        <button type="button" id="alsoLikeStay" class="stay-here">Stay Here</button>
+                    </div>
+                </div>
+            </div>
         </div>
     </div>
 
@@ -674,7 +866,7 @@ if ($isSanta) {
         let tVcs = qtyVcs * price8;
 
         let emlPrice = 15.00;
-        if (eml && (qty4 > 0 || qty5 > 0 || qty8 > 0)) emlPrice = 3.00;
+        if (eml && (qty4 > 0 || qty5 > 0 || qty8 > 0 || qtyVcs > 0)) emlPrice = 3.00;
         const tE = eml ? emlPrice : 0;
 
         total = t4 + t5 + t8 + tVcs + tE;
@@ -756,10 +948,165 @@ if ($isSanta) {
         });
     })();
 
-    // Initialize
-    document.addEventListener('DOMContentLoaded', ()=>{
+    // Initialize recommendation rail and unsaved-selection protection.
+    // This modal is also loaded over AJAX after the parent DOM is already ready,
+    // so DOMContentLoaded alone will never fire in that context.
+    function initCartModal() {
         updateSubtotal();
-    });
+
+        const form = document.forms['frmCart'];
+        const cartFieldIds = ['4x6', '5x7', '8x10', '8x10vcs'];
+        const initialCartValues = {};
+        cartFieldIds.forEach((id) => {
+            const field = document.getElementById(id);
+            if (field) initialCartValues[id] = field.value;
+        });
+        initialCartValues.EML = document.getElementById('EML') ? document.getElementById('EML').checked : false;
+
+        function hasUnsavedSelections() {
+            for (const id of cartFieldIds) {
+                const field = document.getElementById(id);
+                if (field && field.value !== initialCartValues[id]) return true;
+            }
+            const eml = document.getElementById('EML');
+            if (eml && eml.checked !== initialCartValues.EML) return true;
+            return false;
+        }
+
+        const confirmOverlay = document.getElementById('alsoLikeConfirm');
+        const confirmTitle = document.getElementById('alsoLikeConfirmTitle');
+        let pendingMatch = null;
+
+        function closeConfirmation() {
+            pendingMatch = null;
+            confirmOverlay.classList.remove('open');
+            confirmOverlay.setAttribute('aria-hidden', 'true');
+        }
+
+        function navigateToMatch(match) {
+            if (!match || !match.modalUrl) return;
+
+            // The modal is rendered by acps_modal.js in the top window.
+            // Reloading this document would open a standalone modal page, so
+            // route the replacement through the existing parent overlay.
+            if (window.top && window.top.openCartModal) {
+                window.top.openCartModal(match.modalUrl);
+                return;
+            }
+
+            window.location.href = match.modalUrl;
+        }
+
+        function askToNavigate(match) {
+            if (!hasUnsavedSelections()) {
+                navigateToMatch(match);
+                return;
+            }
+            pendingMatch = match;
+            confirmTitle.textContent = 'Unsaved selections — View #' + match.imageId + '?';
+            document.getElementById('alsoLikeSaveView').textContent = 'Save to Cart & View #' + match.imageId;
+            confirmOverlay.classList.add('open');
+            confirmOverlay.setAttribute('aria-hidden', 'false');
+        }
+
+        document.getElementById('alsoLikeSaveView').addEventListener('click', async function () {
+            if (!pendingMatch) return;
+            const matchToLoad = pendingMatch;
+            try {
+                const response = await fetch('/cart.php', {
+                    method: 'POST',
+                    body: new FormData(form),
+                    credentials: 'same-origin'
+                });
+                if (!response.ok) throw new Error('Cart save failed');
+
+                if (window.top && window.top.frames && window.top.frames['cart']) {
+                    window.top.frames['cart'].location.reload();
+                } else if (window.top && window.top.ACPS && window.top.closeCartModal) {
+                    // The parent modal normally owns cart refresh; this preserves silent save behavior.
+                }
+                navigateToMatch(matchToLoad);
+            } catch (error) {
+                confirmTitle.textContent = 'Could not save the cart. Try again or switch without saving.';
+            }
+        });
+
+        document.getElementById('alsoLikeSwitch').addEventListener('click', function () {
+            const matchToLoad = pendingMatch;
+            closeConfirmation();
+            navigateToMatch(matchToLoad);
+        });
+
+        document.getElementById('alsoLikeStay').addEventListener('click', closeConfirmation);
+
+        const rail = document.getElementById('alsoLikeRail');
+        const currentPhotoId = <?php echo json_encode($photoID); ?>;
+        const currentP = <?php echo json_encode($thisPhoto); ?>;
+
+        function loadAlsoLikeAttempt(attempt) {
+            const cacheBust = '&_=' + Date.now() + '_' + attempt;
+            fetch('/face_matches_api.php?photo_id=' + encodeURIComponent(currentPhotoId) +
+                '&p=' + encodeURIComponent(currentP) + '&limit=5' + cacheBust,
+                { credentials: 'same-origin', cache: 'no-store' })
+            .then((response) => response.ok ? response.json() : { status: 'empty', matches: [] })
+            .then((data) => {
+                if (!data || data.status !== 'ok' || !Array.isArray(data.matches) || data.matches.length === 0) {
+                    if (attempt < 2) {
+                        window.setTimeout(() => loadAlsoLikeAttempt(attempt + 1), 600);
+                    } else {
+                        rail.style.display = 'none';
+                    }
+                    return;
+                }
+
+                rail.querySelectorAll('.also-like-card').forEach((card) => card.remove());
+                rail.style.display = 'flex';
+                data.matches.slice(0, 5).forEach((match) => {
+                    const card = document.createElement('button');
+                    card.type = 'button';
+                    card.className = 'also-like-card';
+                    card.setAttribute('aria-label', 'View matching photo #' + match.imageId);
+
+                    const image = document.createElement('img');
+                    image.src = match.thumbUrl;
+                    image.alt = 'Matching photo #' + match.imageId;
+                    card.appendChild(image);
+
+                    if (match.inCart) {
+                        const inCart = document.createElement('span');
+                        inCart.className = 'also-like-in-cart';
+                        inCart.textContent = 'IN CART';
+                        card.appendChild(inCart);
+                    }
+
+                    const idLabel = document.createElement('span');
+                    idLabel.className = 'also-like-id';
+                    idLabel.textContent = '#' + match.imageId;
+                    card.appendChild(idLabel);
+
+                    card.addEventListener('click', () => askToNavigate(match));
+                    rail.appendChild(card);
+                });
+            })
+            .catch(() => {
+                if (attempt < 2) {
+                    window.setTimeout(() => loadAlsoLikeAttempt(attempt + 1), 600);
+                } else {
+                    rail.style.display = 'none';
+                }
+            });
+        }
+
+        loadAlsoLikeAttempt(1);
+    }
+
+    window.acpsInitCartModal = initCartModal;
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initCartModal, { once: true });
+    } else {
+        initCartModal();
+    }
 </script>
 
 </body>

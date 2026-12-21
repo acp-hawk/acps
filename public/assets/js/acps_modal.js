@@ -29,6 +29,68 @@
     window.ACPS = window.ACPS || {};
     window.ACPS.modals = {};
 
+    window.acpsRefreshAlsoLikeRail = function(modalRoot) {
+        var rail = modalRoot ? modalRoot.find('#alsoLikeRail')[0] : document.querySelector('#alsoLikeRail');
+        if (!rail) return;
+
+        var preview = modalRoot ? modalRoot.find('.big-preview-stage img')[0] : document.querySelector('.big-preview-stage img');
+        var previewSrc = preview ? preview.getAttribute('src') : '';
+        var match = previewSrc ? previewSrc.match(/([^/\\]+)\.jpg(?:$|[?#])/i) : null;
+        var photoId = match ? match[1].replace(/[^0-9]/g, '') : '';
+        if (!photoId) {
+            rail.style.display = 'none';
+            return;
+        }
+
+        var url = '/face_matches_api.php?photo_id=' + encodeURIComponent(photoId) +
+            '&p=' + encodeURIComponent(previewSrc) + '&limit=5&_=' + Date.now();
+
+        fetch(url, { credentials: 'same-origin', cache: 'no-store' })
+            .then(function(response) { return response.ok ? response.json() : {status:'empty', matches:[]}; })
+            .then(function(data) {
+                rail.querySelectorAll('.also-like-card').forEach(function(card) { card.remove(); });
+                if (!data || data.status !== 'ok' || !Array.isArray(data.matches) || data.matches.length === 0) {
+                    rail.style.display = 'none';
+                    return;
+                }
+
+                rail.style.display = 'flex';
+                data.matches.slice(0, 5).forEach(function(match) {
+                    var card = document.createElement('button');
+                    card.type = 'button';
+                    card.className = 'also-like-card';
+                    card.setAttribute('aria-label', 'View matching photo #' + match.imageId);
+
+                    var image = document.createElement('img');
+                    image.src = match.thumbUrl;
+                    image.alt = 'Matching photo #' + match.imageId;
+                    card.appendChild(image);
+
+                    if (match.inCart) {
+                        var inCart = document.createElement('span');
+                        inCart.className = 'also-like-in-cart';
+                        inCart.textContent = 'IN CART';
+                        card.appendChild(inCart);
+                    }
+
+                    var idLabel = document.createElement('span');
+                    idLabel.className = 'also-like-id';
+                    idLabel.textContent = '#' + match.imageId;
+                    card.appendChild(idLabel);
+
+                    card.addEventListener('click', function() {
+                        if (window.top && window.top.openCartModal) {
+                            window.top.openCartModal(match.modalUrl);
+                        } else {
+                            window.location.href = match.modalUrl;
+                        }
+                    });
+                    rail.appendChild(card);
+                });
+            })
+            .catch(function() { rail.style.display = 'none'; });
+    };
+
     // ===================================================================
     // CREATE MODAL HTML
     // ===================================================================
@@ -103,12 +165,20 @@
                 // Store reference
                 topWindow.ACPS.modals.cart = $modal;
                 
-                // Ensure prices are updated after modal loads
-                setTimeout(function() {
-                    if (typeof topWindow.updateSubtotal === 'function') {
-                        topWindow.updateSubtotal();
-                    }
-                }, 100);
+                // Ensure cart and facial recommendation initialization runs after AJAX insertion
+                [100, 400, 900].forEach(function(delay) {
+                    setTimeout(function() {
+                        if (typeof topWindow.updateSubtotal === 'function') {
+                            topWindow.updateSubtotal();
+                        }
+                        if (typeof topWindow.acpsInitCartModal === 'function') {
+                            topWindow.acpsInitCartModal();
+                        }
+                        if (typeof topWindow.acpsRefreshAlsoLikeRail === 'function') {
+                            topWindow.acpsRefreshAlsoLikeRail($modal);
+                        }
+                    }, delay);
+                });
                 
                 console.log('[ACPS Modal] Cart modal opened');
             },
