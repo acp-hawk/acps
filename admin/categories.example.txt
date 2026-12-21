@@ -1,0 +1,1 @@
+a:4:{i:4;s:3:"Print";i:5;s:7:"Portrait";i:6;s:9:"Landscape";i:7;s:10:"Other";i:8;s:5:"Email";}

@@ -8,6 +8,8 @@ ini_set('display_errors', 0);
 error_reporting(E_ALL);
 header('Content-Type: application/json');
 require_once __DIR__ . '/../../admin/config.php';
+$printVariantHelper = __DIR__ . '/print_variant.php';
+if (file_exists($printVariantHelper)) require_once $printVariantHelper;
 $autoload = __DIR__ . '/../../vendor/autoload.php';
 if (!file_exists($autoload)) {
     echo json_encode(['status' => 'error', 'message' => 'Vendor autoload missing. Run composer install.']);
@@ -25,7 +27,7 @@ $printer_spool = $spool_base . 'printer/';
 $mailer_spool = $spool_base . 'mailer/';
 $completed_spool = $spool_base . 'completed/';
 $physical_printer_path = $_ENV['PRINTER_HOTFOLDER_MAIN'] ?? 'c:/orders/';
-$physical_printer_path_fire = $_ENV['PRINTER_HOTFOLDER_FIRE'] ?? 'R:/orders/';
+$physical_printer_path_fire = $_ENV['PRINTER_HOTFOLDER_FIRE'] ?? 'C:/UniServerZ/www/photos/firespool/';
 $print_log_file = $base_dir . '/logs/print_history_' . date("Y-m-d") . '.json';
 $credentialsPath = $base_dir . '/config/google/credentials.json';
 $tokenPath = $base_dir . '/config/google/token.json';
@@ -195,8 +197,15 @@ switch ($action) {
 
         if (count($jpgs) > 0) {
             foreach ($jpgs as $file_to_move) {
+                // Defensive: ensure we only work with a filename (no stray paths)
+                $file_basename = basename($file_to_move);
+                if ($file_basename !== $file_to_move) {
+                    // Strange: a path-like name slipped into the spool. Log it for investigation.
+                    @file_put_contents($print_log_file, json_encode([ 'timestamp' => time(), 'warning' => 'Filename contained path', 'original' => $file_to_move, 'basename' => $file_basename ]) . PHP_EOL, FILE_APPEND);
+                }
+
                 // Determine destination based on TXT file content
-                $parts = explode('-', $file_to_move);
+                $parts = explode('-', $file_basename);
                 $order_id = $parts[0];
                 $txt_file = $printer_spool . $order_id . ".txt";
                 
@@ -230,21 +239,36 @@ switch ($action) {
 
                 $is_fire = (strpos($content, ' FS') !== false || strpos($content, 'Fire Station') !== false);
 
+                // Use sanitized basename when building destination path
+                $dest_name = $file_basename;
+
+                // Darkroom email prints carry the customer's email in EXIF UserComment.
+                // Re-apply it here as a safety net before the file leaves the spool.
+                $is_santa_email_print = (bool)preg_match('/-5x7VSE-\d+\.jpg$/i', $dest_name);
+                if ($is_santa_email_print) {
+                    $email_match = [];
+                    $has_email = preg_match('/([A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,})/i', $content, $email_match);
+                    if (!$has_email || !function_exists('acp_set_user_comment') || !acp_set_user_comment($printer_spool . $file_to_move, $email_match[1])) {
+                        error_log("Spooler Error: Could not set UserComment for Santa email file {$dest_name}; leaving it queued.");
+                        continue;
+                    }
+                }
+
                 if ($is_fire) {
                     if (!$fire_busy) {
-                        $dest = $physical_printer_path_fire . $file_to_move;
+                        $dest = rtrim($physical_printer_path_fire, DIRECTORY_SEPARATOR . '/') . DIRECTORY_SEPARATOR . $dest_name;
                         if (@rename($printer_spool . $file_to_move, $dest)) {
-                            log_print($print_log_file, $file_to_move);
-                            $moved_files[] = ['file' => $file_to_move, 'station' => 'Fire'];
+                            log_print($print_log_file, $dest_name);
+                            $moved_files[] = ['file' => $dest_name, 'station' => 'Fire', 'darkroom_email' => $is_santa_email_print];
                             usleep(500000); // 0.25s delay to guarantee FS/Network write completes
                         }
                     }
                 } else { // Not a fire station order
                     if (!$main_busy) {
-                        $dest = $physical_printer_path . $file_to_move;
+                        $dest = rtrim($physical_printer_path, DIRECTORY_SEPARATOR . '/') . DIRECTORY_SEPARATOR . $dest_name;
                         if (@rename($printer_spool . $file_to_move, $dest)) {
-                            log_print($print_log_file, $file_to_move);
-                            $moved_files[] = ['file' => $file_to_move, 'station' => 'Main'];
+                            log_print($print_log_file, $dest_name);
+                            $moved_files[] = ['file' => $dest_name, 'station' => 'Main', 'darkroom_email' => $is_santa_email_print];
                             usleep(500000); // 0.25s delay to guarantee FS/Network write completes
                         }
                     }
@@ -370,10 +394,12 @@ switch ($action) {
         break;
 
     case 'retry_print':
-        $filename = $_GET['file'] ?? '';
-        if (!$filename) die(json_encode(['status'=>'error', 'message'=>'No file specified']));
-        $parts = explode('-', $filename); 
-        if (count($parts) < 2) die(json_encode(['status'=>'error', 'message'=>'Invalid filename format']));
+        $filename_raw = $_GET['file'] ?? '';
+        if (!$filename_raw) die(json_encode(['status'=>'error', 'message'=>'No file specified']));
+        // Sanitize any path info - only allow basename
+        $filename = basename($filename_raw);
+        if (strpos($filename, '-') === false) die(json_encode(['status'=>'error', 'message'=>'Invalid filename format']));
+        $parts = explode('-', $filename);
         $photo_id = $parts[1];
         $raw_path = $base_dir . "/photos/" . $date_path . "/raw/" . $photo_id . ".jpg";
         if (file_exists($raw_path)) {

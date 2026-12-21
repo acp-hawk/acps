@@ -1,4 +1,6 @@
 <?php
+require_once __DIR__ . '/config/env.php';
+require_once __DIR__ . '/config/api/google_cloud_service.php';
 //*********************************************************************//
 //       _____  .__  .__                 _________         __           //
 //      /  _  \ |  | |  |   ____ ___.__. \_   ___ \_____ _/  |_         //
@@ -145,18 +147,90 @@ if (!file_exists($info_file)) {
     }
 }
 
-// Final check - die if still not found
-if (!file_exists($info_file)) {
-    acp_log_event($order_id, "GMAILER_FATAL: Order folder not found anywhere for order_id=$order_id");
-    // Try to find the spool path to clean up lock file
-    $spool_candidates = [
-        $base_dir . "/photos/" . date("Y/m/d") . "/spool/mailer/$order_id/",
-        $base_dir . "/photos/" . date("Y/m/d", strtotime('-1 day')) . "/spool/mailer/$order_id/"
+function rebuild_spool_from_receipt($order_id, $base_dir, $date_path) {
+    $receipt_candidates = [
+        $base_dir . "/photos/$date_path/receipts/$order_id.txt",
+        $base_dir . "/photos/$date_path/receipts/fire/$order_id.txt",
+        $base_dir . "/photos/" . date("Y/m/d", strtotime('-1 day')) . "/receipts/$order_id.txt",
+        $base_dir . "/photos/" . date("Y/m/d", strtotime('-1 day')) . "/receipts/fire/$order_id.txt",
     ];
-    foreach ($spool_candidates as $candidate) {
-        remove_lock_file($candidate);
+
+    foreach ($receipt_candidates as $receipt_file) {
+        if (!file_exists($receipt_file)) continue;
+
+        $receipt = file_get_contents($receipt_file);
+        if ($receipt === false || trim($receipt) === '') continue;
+
+        preg_match('/[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}/', $receipt, $email_matches);
+        $customer_email = trim($email_matches[0] ?? '');
+
+        preg_match_all('/Digital Email\s*\((\d+)\)/i', $receipt, $photo_matches);
+        $photo_ids = array_values(array_unique($photo_matches[1] ?? []));
+
+        if (!$customer_email || empty($photo_ids)) {
+            continue;
+        }
+
+        $spool_dir = $base_dir . "/photos/$date_path/spool/mailer/$order_id/";
+        @mkdir($spool_dir, 0777, true);
+
+        foreach ($photo_ids as $photo_id) {
+            $src = $base_dir . "/photos/$date_path/raw/$photo_id.jpg";
+            if (file_exists($src)) {
+                @copy($src, $spool_dir . $photo_id . '.jpg');
+            }
+        }
+
+        $meta = [
+            'email' => $customer_email,
+            'order_id' => (int)$order_id,
+            'timestamp' => time(),
+            'location' => getenv('LOCATION_NAME') ?: 'Unknown'
+        ];
+        @file_put_contents($spool_dir . 'info.txt', json_encode($meta));
+
+        acp_log_event($order_id, "PATH_REBUILT_FROM_RECEIPT: created spool from receipt $receipt_file");
+        return $spool_dir;
     }
-    die("ERROR: Order folder not found for Order #$order_id\n");
+
+    return null;
+}
+
+// Final check - die if still not found
+if (!$info_file || !file_exists($info_file)) {
+    $archived_dir = $base_dir . "/photos/$date_path/emails/$order_id/";
+    if (is_dir($archived_dir) && glob($archived_dir . "*.jpg")) {
+        acp_log_event($order_id, "ORDER_ALREADY_ARCHIVED: Found archived email folder at $archived_dir; no spool job needed");
+        echo "INFO: Order $order_id already archived; no re-send needed.\n";
+        exit(0);
+    }
+
+    $rebuilt_spool = rebuild_spool_from_receipt($order_id, $base_dir, $date_path);
+    if ($rebuilt_spool && file_exists($rebuilt_spool . 'info.txt')) {
+        $spool_path = $rebuilt_spool;
+        $info_file = $rebuilt_spool . 'info.txt';
+        acp_log_event($order_id, "PATH_RESTORE_SUCCESS: found receipt and rebuilt spool folder for order_id=$order_id");
+    } else {
+        acp_log_event($order_id, "GMAILER_FATAL: Order folder not found anywhere for order_id=$order_id");
+        // Try to find the spool path to clean up lock file
+        $spool_candidates = [
+            $base_dir . "/photos/" . date("Y/m/d") . "/spool/mailer/$order_id/",
+            $base_dir . "/photos/" . date("Y/m/d", strtotime('-1 day')) . "/spool/mailer/$order_id/"
+        ];
+        foreach ($spool_candidates as $candidate) {
+            remove_lock_file($candidate);
+        }
+        die("ERROR: Order folder not found for Order #$order_id\n");
+    }
+}
+
+if (is_dir($spool_path) && count(glob($spool_path . '*.jpg')) === 0) {
+    $rebuilt_spool = rebuild_spool_from_receipt($order_id, $base_dir, $date_path);
+    if ($rebuilt_spool && is_dir($rebuilt_spool)) {
+        $spool_path = $rebuilt_spool;
+        $info_file = $rebuilt_spool . 'info.txt';
+        acp_log_event($order_id, "FOLDER_REPAIRED_EMPTY_SPOOL: rebuilt empty spool folder for order_id=$order_id");
+    }
 }
 
 // Parse info.txt to get customer email
@@ -180,8 +254,14 @@ acp_log_event($order_id, "PATH_RESOLVED: spool_path=$spool_path, email=$customer
 
 // Archive path always goes to /photos/YYYY/MM/DD/emails/ORDER_ID/
 $archive_path = $base_dir . "/photos/$date_path/emails/$order_id/";
+@mkdir(dirname($archive_path), 0777, true);
 acp_log_event($order_id, "ARCHIVE_PATH: $archive_path");
 
+// Ensure archive has the original metadata so the app's email list can display it.
+if (file_exists($info_file) && !file_exists($archive_path . 'info.txt')) {
+    @file_put_contents($archive_path . 'info.txt', file_get_contents($info_file));
+    acp_log_event($order_id, "ARCHIVE_INFO_COPIED: info.txt preserved in archive");
+}
 
 // --- TOKEN MGMT ---
 function get_valid_token($credPath, $tokenPath) {
@@ -192,14 +272,19 @@ function get_valid_token($credPath, $tokenPath) {
         return $oauth_token;
     }
     
-    // Fall back to Service Account (for testing only, won't upload to Drive)
-    try {
-        acp_log_event($GLOBALS['order_id'], "TOKEN_SOURCE: Service Account (fallback)");
-        return get_service_account_token();
-    } catch (Exception $e) {
-        error_log("GMAILER_FATAL: Service Account Auth Failed: " . $e->getMessage());
-        return null;
+    // Service account fallback is disabled by default to avoid unauthorized Google API calls
+    if (getenv('GOOGLE_USE_SERVICE_ACCOUNT') === '1' || getenv('GOOGLE_APPLICATION_CREDENTIALS')) {
+        try {
+            acp_log_event($GLOBALS['order_id'], "TOKEN_SOURCE: Service Account (fallback)");
+            return get_service_account_token();
+        } catch (Exception $e) {
+            acp_log_event($GLOBALS['order_id'], "TOKEN_SOURCE_FAILED: Service account auth failed - " . $e->getMessage());
+            return null;
+        }
     }
+
+    acp_log_event($GLOBALS['order_id'], "TOKEN_SOURCE: No OAuth token available, service-account fallback disabled");
+    return null;
 }
 
 function get_oauth_token() {
@@ -711,7 +796,7 @@ try {
     }
 
     // Attach Preview Grid CID
-    if (file_exists($preview_img)) {
+    if ($preview_img && file_exists($preview_img)) {
         acp_log_event($order_id, "EMAIL_PREVIEW_ATTACHING: $preview_img");
         $preview_data = file_get_contents($preview_img);
         if (!$preview_data) throw new Exception("Failed to read preview image");
@@ -791,6 +876,12 @@ try {
                 remove_lock_file($spool_path);
             }
         }
+
+        // Preserve metadata for the app's email archive list
+        if (file_exists($info_file) && !file_exists($archive_path . 'info.txt')) {
+            @file_put_contents($archive_path . 'info.txt', file_get_contents($info_file));
+            acp_log_event($order_id, "ARCHIVE_INFO_COPIED: info.txt preserved in archive");
+        }
         
         acp_log_event($order_id, "GMAIL_SUCCESS: Email sent to $customer_email - moved to archive");
         echo "SUCCESS: Order $order_id sent with branded watermarks and black-background preview.\n";
@@ -807,6 +898,12 @@ try {
             acp_log_event($order_id, "EMAIL_SAVED_LOCALLY: Saved to $email_file for manual delivery");
         } else {
             acp_log_event($order_id, "WARNING: Could not save email file to $email_file");
+        }
+
+        // Preserve metadata for the app's email archive list
+        if ($info_file && file_exists($info_file) && !file_exists($archive_path . 'info.txt')) {
+            @file_put_contents($archive_path . 'info.txt', file_get_contents($info_file));
+            acp_log_event($order_id, "ARCHIVE_INFO_COPIED: info.txt preserved in archive");
         }
         
         // Move/copy spool to archive

@@ -25,6 +25,7 @@ $action = $_GET['action'] ?? '';
 
 if ($action === 'clear') {
     $Cart->clearCart();
+    $_SESSION['santa_variants'] = [];
     // Log this critical action
     $log_file = __DIR__ . '/logs/cart_actions.log';
     if (!is_dir(dirname($log_file))) @mkdir(dirname($log_file), 0777, true);
@@ -52,6 +53,8 @@ if ( !empty($_GET['quantity']) ) {
 if ( !empty($_GET['remove']) ) {
 	foreach ( $_GET['remove'] as $order_code ) {
 		$Cart->setItemQuantity($order_code, 0);
+		$parts = explode('-', $order_code, 2);
+		if (isset($parts[1])) unset($_SESSION['santa_variants'][$parts[1]]);
 	}
 }
 
