@@ -31,7 +31,7 @@ if (!file_exists($credentialsPath)) {
     $msg .= "Please set GC_CLIENT_SECRETS_PATH env var or place your OAuth client_secret JSON as one of:\n";
     $msg .= "  - config/google/credentials.json\n";
     $msg .= "  - config/google/client_secret_*.json\n";
-    $msg .= "Example: setx GC_CLIENT_SECRETS_PATH \"C:\\UniServerZ\\www\\config\\google\\client_secret_84874139595-1p95fg0qag4gb7u91raqomo3vmb1sa0t.apps.googleusercontent.com.json\"\n";
+    $msg .= "Example: setx GC_CLIENT_SECRETS_PATH \"C:\\UniServerZ\\www\\config\\google\\client_secret.json\"\n";
     die($msg);
 }
 
