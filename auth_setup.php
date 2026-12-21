@@ -26,6 +26,24 @@ if (!file_exists($credentialsPath)) {
     }
 }
 
+$credentialsDir = __DIR__ . '/config/google';
+
+# Prefer explicit env var if provided
+$credentialsPath = getenv('GC_CLIENT_SECRETS_PATH') ?: '';
+
+# Common default
+if (empty($credentialsPath)) {
+    $credentialsPath = $credentialsDir . '/credentials.json';
+}
+
+# If the default doesn't exist, try to find any client_secret_*.json file in the folder
+if (!file_exists($credentialsPath)) {
+    $matches = glob($credentialsDir . '/client_secret_*.json');
+    if (!empty($matches)) {
+        $credentialsPath = $matches[0];
+    }
+}
+
 if (!file_exists($credentialsPath)) {
     $msg = "Error: No client secret file found in config/google/.\n";
     $msg .= "Please set GC_CLIENT_SECRETS_PATH env var or place your OAuth client_secret JSON as one of:\n";
