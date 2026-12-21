@@ -57,6 +57,7 @@ mcp/sales/historical_transactions.csv
 sales/historical_transactions.csv
 sales/transactions.csv
 email_queue/
+config/token.json
 config/alleycat-photo-6fc37f1db550.json
 config/client_secret_949668379646-2jg2a9hqk33bfjk6iot06i0hkhqfopf0.apps.googleusercontent.com.json
 config/client_secret_949668379646-m71aoeli2lersm518t9u15ee5lm27hfr.apps.googleusercontent.com.json

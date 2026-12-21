@@ -104,11 +104,19 @@ if (isset($tokenData['refresh_token'])) {
     $envPath = __DIR__ . '/.env';
     if (file_exists($envPath)) {
         $envContent = file_get_contents($envPath);
-        $tokenLine = "GC_REFRESH_TOKEN='" . $tokenData['refresh_token'] . "'";
-        if (strpos($envContent, 'GC_REFRESH_TOKEN') !== false) {
-            $envContent = preg_replace("/^GC_REFRESH_TOKEN=.*$/m", $tokenLine, $envContent);
-        } else {
-            $envContent .= "\n" . $tokenLine;
+        $lines = [
+            "GC_CLIENT_SECRETS_PATH='" . str_replace("\\", "/", $credentialsPath) . "'",
+            "GC_CLIENT_ID='" . $client_id . "'",
+            "GC_CLIENT_SECRET='" . $client_secret . "'",
+            "GC_REFRESH_TOKEN='" . $tokenData['refresh_token'] . "'"
+        ];
+        foreach ($lines as $line) {
+            [$key] = explode('=', $line, 2);
+            if (preg_match('/^' . preg_quote($key, '/') . '=.*$/m', $envContent)) {
+                $envContent = preg_replace('/^' . preg_quote($key, '/') . '=.*$/m', $line, $envContent);
+            } else {
+                $envContent .= "\n" . $line;
+            }
         }
         file_put_contents($envPath, $envContent);
         echo "\nSUCCESS! .env file updated with the new refresh token.\n";
