@@ -49,6 +49,15 @@ if( isset($_POST['display_group']) ) {
 	}
 }
 
+$ip_fire = getenv('IP_FIRE') ?: 'localhost';
+$remote_ip = $_SERVER['REMOTE_ADDR'] ?? '';
+$http_host = preg_replace('/:\d+$/', '', $_SERVER['HTTP_HOST'] ?? '');
+$is_fire_station = ($remote_ip === $ip_fire || $http_host === $ip_fire);
+
+if (!$is_fire_station && (string)$displayGroup === '005') {
+	$displayGroup = '001';
+}
+
 if( isset($_POST['display_time']) ) {
     $displayTime = $_POST['display_time'];
 } else {
@@ -63,8 +72,10 @@ if( isset($_GET['pg']) ){
 	$thisPage = $_GET['pg'];
 }else{
 	$thisPage = 1;
-}		
+}
 
+$isSantaCategory = ((string)$displayGroup === '005');	
+		
 $thisDisplay = substr($displayGroup, 2, 1);
 $images = glob($dirname.$date_path."/numbered/".$thisDisplay."*.jpg");
 ?>
@@ -83,7 +94,7 @@ body.gallery-page th {
 </style>
 <link rel="stylesheet" type="text/css" href="/public/assets/css/acps.css">
 <script src="/public/assets/js/jquery-3.2.1.min.js"></script>
-<script src="/public/assets/js/acps_modal.js"></script>
+<script src="/public/assets/js/acps_modal.js?v=20261218"></script>
 <script type="text/javascript">
 //*********************************************************************//
 // Gallery Functions - Load and display large images
@@ -98,7 +109,7 @@ body.gallery-page th {
 function loadLarge(pid, zoom, zoomType) {
 	var large_image = document.getElementById('large_image');
 	var cart_image = document.getElementById('cart_image');
-	var cartURL = 'cart_add.php?p=' + pid + '&<?php echo is_array($queryString) ? http_build_query($queryString) : $queryString; ?>';
+		var cartURL = 'cart_add.php?p=' + pid + '&santa=<?php echo $isSantaCategory ? '1' : '0'; ?>&<?php echo is_array($queryString) ? http_build_query($queryString) : $queryString; ?>';
 	
 	// Display large image with click handler to open cart modal
 	large_image.innerHTML = '<div class="gallery-image-wrapper">' +
@@ -262,4 +273,3 @@ window.onload = function(){
 
 </body>
 </html>
-

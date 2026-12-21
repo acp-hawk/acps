@@ -69,7 +69,7 @@
 <body>
   <div>
     <label for="serverUrl">Target Server URL</label>
-    <input type="text" id="serverUrl" placeholder="http://localhost/admin/" />
+    <input type="text" id="serverUrl" placeholder="http://192.168.2.126/admin/" />
     <div class="hint">Enter the full URL of the AlleyCat Photo Admin interface (e.g., http://192.168.2.126/admin/)</div>
   </div>
   <div class="actions">
@@ -86,7 +86,7 @@
 
     // Request current URL on load
     ipcRenderer.invoke('get-settings').then(settings => {
-      input.value = settings.targetUrl || 'http://localhost/admin/';
+      input.value = settings.targetUrl || '';
     });
 
     saveBtn.addEventListener('click', () => {

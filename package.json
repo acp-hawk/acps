@@ -1,6 +1,6 @@
 {
   "name": "alleycat-photostation-admin",
-  "version": "9.0.1",
+  "version": "9.1.0",
   "description": "ACPS90 - AlleyCat PhotoStation v9.0 - Event Photography Kiosk System",
   "main": "electron-main.js",
   "scripts": {
@@ -50,7 +50,11 @@
     "jquery": "^3.2.1"
   },
   "devDependencies": {
-    "electron": "^40.1.0",
-    "electron-builder": "^26.7.0"
+    "electron": "^40.10.6",
+    "electron-builder": "^26.18.0"
+  },
+  "allowScripts": {
+    "electron-winstaller@5.4.0": true,
+    "electron@40.10.6": true
   }
 }
