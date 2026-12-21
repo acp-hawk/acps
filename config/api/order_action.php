@@ -1,9 +1,12 @@
 <?php
+require_once __DIR__ . '/../env.php';
 // ACPS API - Order Action Endpoint (PAID/VOID/EMAIL)
 // Location: /config/api/order_action.php (Phasing out legacy /admin/admin_cash_order_action.php)
 
 header('Content-Type: application/json');
+require_once __DIR__ . '/square_cash_sync.php';
 require_once __DIR__ . '/../../admin/config.php';
+require_once __DIR__ . '/print_variant.php';
 
 ini_set('memory_limit', '-1');
 set_time_limit(0);
@@ -109,7 +112,11 @@ function acp_watermark_image($source, $dest) {
     imagecopy($photo, $res_stamp, $pw - $target_w - 40, $ph - $target_h - 40, 0, 0, $target_w, $target_h);
     
     $success = imagejpeg($photo, $dest, 85);
-    
+
+    imagedestroy($res_stamp);
+    imagedestroy($stamp);
+    imagedestroy($photo);
+    clearstatcache(true, $dest);
 
     
     return $success;
@@ -177,17 +184,28 @@ function acp_parse_receipt_items(array $lines): array {
             $qty       = intval($m[1]);
             $item_name = trim($m[2]);
             $photo_id  = trim($m[3]);
-            if (preg_match('/(\d+x\d+)/', $item_name, $size)) {
+            if (stripos($item_name, 'santa') !== false && stripos($item_name, 'email') !== false) {
+                $prod_code = 'EML';
+            } elseif (preg_match('/(\d+x\d+)/', $item_name, $size)) {
                 $prod_code = $size[1];
             } elseif (stripos($item_name, 'email') !== false) {
                 $prod_code = 'EML';
             } else {
                 $prod_code = 'UNK';
             }
+            $variant = 'normal';
+            if (stripos($item_name, 'santa') !== false && stripos($item_name, 'email') !== false) {
+                $variant = 'santa_email';
+            } elseif (stripos($item_name, 'composite') !== false) {
+                $variant = 'composite';
+            } elseif (stripos($item_name, 'santa') !== false) {
+                $variant = 'santa';
+            }
             $items[] = [
                 'prod_code' => $prod_code,
                 'photo_id'  => $photo_id,
-                'quantity'  => $qty
+                'quantity'  => $qty,
+                'variant'   => $variant
             ];
         }
     }
@@ -340,9 +358,29 @@ $copiedFiles    = [];
 $emailAttempted = false;
 $emailSuccess   = false;
 $emailRaw       = null;
+$squareCashSynced = false;
+$squareCashPaymentId = null;
+$squareCashError = null;
 
 if ($action === 'email') {
     // Direct manual email trigger from console
+    $hasNormalDigital = false;
+    foreach ($items as $item) {
+        if ($item['prod_code'] === 'EML' && ($item['variant'] ?? 'normal') !== 'santa_email' && $item['quantity'] > 0) {
+            $hasNormalDigital = true;
+            break;
+        }
+    }
+    if (!$hasNormalDigital) {
+        acp_log_event($orderID, "EMAIL_SKIPPED_SANTA_ONLY");
+        echo json_encode([
+            'status' => 'success',
+            'message' => "Google email skipped for Santa-only digital order #$orderID.",
+            'email_attempted' => false,
+            'email_success' => true,
+        ]);
+        exit;
+    }
     $emailResult = acp_send_digital_email($orderID);
     if ($emailResult['success']) {
         acp_log_event($orderID, "EMAIL_OK");
@@ -374,19 +412,41 @@ if ($action === 'paid') {
         $prod_code = $item['prod_code'];
         $photo_id  = $item['photo_id'];
         $quantity  = $item['quantity'];
+        $variant   = $item['variant'] ?? 'normal';
 
         // 1. Handle Printer Spooling
-        if ($prod_code !== 'EML' && $shouldAutoPrint) {
+        if ($prod_code === 'EML' && $variant === 'santa_email' && $shouldAutoPrint) {
+            $sourcefile = $baseDir . '/' . $date_path . '/raw/' . $photo_id . '.jpg';
+            if (file_exists($sourcefile) && $user_email !== '') {
+                for ($i = 1; $i <= $quantity; $i++) {
+                    $darkroomCode = acp_darkroom_product_code('5x7', 'V', 'santa_email');
+                    $filename = sprintf("%s-%s-%s-%d.jpg", $orderID, $photo_id, $darkroomCode, $i);
+                    $destfile = $printer_spool . $filename;
+                    $watermark_ok = acp_watermark_image($sourcefile, $destfile);
+                    $metadata_ok = $watermark_ok && acp_set_user_comment($destfile, $user_email);
+                    if ($metadata_ok) {
+                        $copiedFiles[] = $filename;
+                        acp_log_event($orderID, "SANTA_EMAIL_PRINT_QUEUED: $filename (email=$user_email)");
+                        usleep(500000);
+                    } else {
+                        $failure = $watermark_ok ? 'EXIFTOOL_OR_USERCOMMENT' : 'WATERMARK_OR_SOURCE';
+                        acp_log_event($orderID, "SANTA_EMAIL_METADATA_ERROR: $filename ($failure; file_preserved_for_spooler_retry; source_exists=" . (file_exists($sourcefile) ? 'yes' : 'no') . ")");
+                    }
+                }
+                file_put_contents($printer_spool . $orderID . ".txt", $receiptData, FILE_APPEND);
+            }
+        } elseif ($prod_code !== 'EML' && $shouldAutoPrint) {
             $sourcefile = $baseDir . '/' . $date_path . '/raw/' . $photo_id . '.jpg';
             if (file_exists($sourcefile)) {
                 $orientation = 'V';
                 $imgInfo = @getimagesize($sourcefile);
-                if ($imgInfo && isset($imgInfo[0], $imgInfo[1])) {
+                if ($variant === 'normal' && $imgInfo && isset($imgInfo[0], $imgInfo[1])) {
                     $orientation = ($imgInfo[0] > $imgInfo[1]) ? 'H' : 'V';
                 }
+                $darkroomCode = acp_darkroom_product_code($prod_code, $orientation, $variant);
 
                 for ($i = 1; $i <= $quantity; $i++) {
-                    $filename = sprintf("%s-%s-%s%s-%d.jpg", $orderID, $photo_id, $prod_code, $orientation, $i);
+                    $filename = sprintf("%s-%s-%s-%d.jpg", $orderID, $photo_id, $darkroomCode, $i);
                     if (acp_watermark_image($sourcefile, $printer_spool . $filename)) {
                         $copiedFiles[] = $filename;
                         acp_log_event($orderID, "PRINT_QUEUED: $filename (qty=$i/$quantity, code=$prod_code, orient=$orientation)");
@@ -399,7 +459,7 @@ if ($action === 'paid') {
         }
 
         // 2. Handle Mailer Spooling
-        if ($user_email !== '') {
+        if ($prod_code === 'EML' && $variant !== 'santa_email' && $user_email !== '') {
             $emailAttempted = true;
             $order_mail_dir = $mailer_spool . $orderID . "/";
             if (!is_dir($order_mail_dir)) mkdir($order_mail_dir, 0777, true);
@@ -446,10 +506,11 @@ if ($action === 'paid') {
     if ($changed > 0) {
         file_put_contents($receiptPath, $updatedReceipt);
         $receiptData = $updatedReceipt;
+        acp_square_cash_update_receipt_mirrors($receiptPath, $updatedReceipt);
         acp_log_event($orderID, strtoupper($paymentMethod));
 
         // --- Log to Daily CSV ---
-        if (preg_match('/(?:CASH|SQUARE|QR) ORDER:\s*\$([0-9]+\.[0-9]{2})\s*PAID/i', $updatedReceipt, $m)) {
+        if (preg_match('/(?:CASH|SQUARE|QR) ORDER:\s*\$([0-9]+(?:\.[0-9]{2})?)\s*PAID/i', $updatedReceipt, $m)) {
             $txtAmt = floatval($m[1]);
             $csvFile = __DIR__ . '/../../sales/transactions.csv';
             $today = date("m/d/Y");
@@ -488,8 +549,36 @@ if ($action === 'paid') {
                 acp_sync_log_to_master($locationKey, date('Y-m-d'), $pType, $data[$key][2], $data[$key][4]);
             }
         }
+
+        if ($paymentMethod === 'cash' && acps_env_bool('ENABLE_SQUARE_CASH_SYNC', true)) {
+            try {
+                $cashReceipt = acp_inspect_receipt_for_square_cash($receiptPath);
+                $squareCashResult = acp_square_cash_sync_payment($cashReceipt, $receiptPath, date('Y-m-d'));
+                $squareCashSynced = in_array($squareCashResult['status'], ['created', 'exists_in_square', 'already_stamped'], true);
+                $squareCashPaymentId = $squareCashResult['payment_id'] ?? null;
+                if ($squareCashSynced) {
+                    $currentReceipt = @file_get_contents($receiptPath);
+                    if (is_string($currentReceipt)) {
+                        $receiptData = $currentReceipt;
+                    }
+                    acp_log_event(
+                        $orderID,
+                        'SQUARE_CASH_SYNC_OK: payment_id=' . ($squareCashPaymentId ?? 'already-stamped')
+                            . ', amt=$' . number_format((float)$cashReceipt['amount'], 2)
+                    );
+                } else {
+                    $squareCashError = 'Square Cash reporting returned an unexpected status.';
+                }
+            } catch (Throwable $e) {
+                $squareCashError = $e->getMessage();
+                acp_log_event($orderID, 'SQUARE_CASH_SYNC_ERROR: ' . $squareCashError);
+            }
+        }
     }
     $statusMsg = "Order #$orderID marked " . strtoupper($paymentMethod) . " PAID.";
+    if ($squareCashError !== null) {
+        $statusMsg .= ' Square Cash reporting warning: ' . $squareCashError;
+    }
 } else if ($action === 'void') {
     list($updatedReceipt, $changed) = acp_update_cash_status($receiptData, 'VOID');
     if ($changed > 0) {
@@ -508,6 +597,8 @@ echo json_encode([
     'email_attempted' => $emailAttempted,
     'email_success'   => $emailSuccess,
     'email_raw'       => $emailRaw,
+    'square_cash_synced' => $squareCashSynced,
+    'square_cash_payment_id' => $squareCashPaymentId,
+    'square_cash_error' => $squareCashError,
     'receipt'         => nl2br(htmlspecialchars($receiptData, ENT_QUOTES, 'UTF-8')),
 ]);
-

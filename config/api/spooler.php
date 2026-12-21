@@ -8,6 +8,8 @@ ini_set('display_errors', 0);
 error_reporting(E_ALL);
 header('Content-Type: application/json');
 require_once __DIR__ . '/../../admin/config.php';
+$printVariantHelper = __DIR__ . '/print_variant.php';
+if (file_exists($printVariantHelper)) require_once $printVariantHelper;
 $autoload = __DIR__ . '/../../vendor/autoload.php';
 if (!file_exists($autoload)) {
     echo json_encode(['status' => 'error', 'message' => 'Vendor autoload missing. Run composer install.']);
@@ -240,12 +242,24 @@ switch ($action) {
                 // Use sanitized basename when building destination path
                 $dest_name = $file_basename;
 
+                // Darkroom email prints carry the customer's email in EXIF UserComment.
+                // Re-apply it here as a safety net before the file leaves the spool.
+                $is_santa_email_print = (bool)preg_match('/-5x7VSE-\d+\.jpg$/i', $dest_name);
+                if ($is_santa_email_print) {
+                    $email_match = [];
+                    $has_email = preg_match('/([A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,})/i', $content, $email_match);
+                    if (!$has_email || !function_exists('acp_set_user_comment') || !acp_set_user_comment($printer_spool . $file_to_move, $email_match[1])) {
+                        error_log("Spooler Error: Could not set UserComment for Santa email file {$dest_name}; leaving it queued.");
+                        continue;
+                    }
+                }
+
                 if ($is_fire) {
                     if (!$fire_busy) {
                         $dest = rtrim($physical_printer_path_fire, DIRECTORY_SEPARATOR . '/') . DIRECTORY_SEPARATOR . $dest_name;
                         if (@rename($printer_spool . $file_to_move, $dest)) {
                             log_print($print_log_file, $dest_name);
-                            $moved_files[] = ['file' => $dest_name, 'station' => 'Fire'];
+                            $moved_files[] = ['file' => $dest_name, 'station' => 'Fire', 'darkroom_email' => $is_santa_email_print];
                             usleep(500000); // 0.25s delay to guarantee FS/Network write completes
                         }
                     }
@@ -254,7 +268,7 @@ switch ($action) {
                         $dest = rtrim($physical_printer_path, DIRECTORY_SEPARATOR . '/') . DIRECTORY_SEPARATOR . $dest_name;
                         if (@rename($printer_spool . $file_to_move, $dest)) {
                             log_print($print_log_file, $dest_name);
-                            $moved_files[] = ['file' => $dest_name, 'station' => 'Main'];
+                            $moved_files[] = ['file' => $dest_name, 'station' => 'Main', 'darkroom_email' => $is_santa_email_print];
                             usleep(500000); // 0.25s delay to guarantee FS/Network write completes
                         }
                     }

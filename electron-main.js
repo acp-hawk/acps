@@ -2,6 +2,28 @@ const { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain } = require('electr
 const path = require('path');
 const fs = require('fs');
 
+function acpsReadEnv() {
+  const env = {};
+  for (const name of ['.env', '.env.local']) {
+    const file = path.join(__dirname, name);
+    if (!fs.existsSync(file)) continue;
+    for (const raw of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
+      const line = raw.trim();
+      if (!line || line.startsWith('#') || !line.includes('=')) continue;
+      const index = line.indexOf('=');
+      let key = line.slice(0, index).trim();
+      let value = line.slice(index + 1).trim();
+      if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+        value = value.slice(1, -1);
+      }
+      env[key] = value;
+    }
+  }
+  return env;
+}
+
+const acpsEnv = acpsReadEnv();
+
 // --- APP IDENTITY FOR WINDOWS ---
 app.setAppUserModelId('com.alleycatphoto.acps90');
 
@@ -26,7 +48,8 @@ if (!gotTheLock) {
   });
 
   // Default Configuration
-  const DEFAULT_URL = 'http://localhost/admin/';
+  const configuredBase = acpsEnv.APP_BASE_URL || (acpsEnv.MASTER_HOST ? `http://${acpsEnv.MASTER_HOST}:${acpsEnv.APP_PORT || '80'}` : '');
+  const DEFAULT_URL = configuredBase ? `${configuredBase.replace(/\/$/, '')}/admin/` : '';
   const ICON_PATH = path.join(__dirname, 'logo.png');
 
   // Initialize Store (using dynamic import for ESM compatibility)
