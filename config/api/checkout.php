@@ -8,12 +8,6 @@ require_once __DIR__ . '/../env.php';
 
 // Load environment
 require_once __DIR__ . '/../../vendor/autoload.php';
-try {
-    $dotenv = Dotenv\Dotenv::createImmutable(__DIR__ . '/../../');
-    $dotenv->load();
-} catch (\Dotenv\Exception\InvalidPathException $e) {
-    // Silently ignore if .env doesn't exist
-}
 
 // Square SDK imports (if needed for QR verification)
 use Square\Legacy\SquareClientBuilder;
