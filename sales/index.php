@@ -74,7 +74,8 @@ if (file_exists($csvFile)) {
       $ignoreTerms = [
         'PHOTOS@ALLEYCATPHOTO.NET',
         'ZIPNSLIP@ALLEYCATPHOTO.COM',
-        'HAWKSNEST@ALLEYCATPHOTO.COM',
+        'digital@hawk.alleycat.photo
+',
         'MOONSHINE@ALLEYCATPHOTO.COM',
         'VOID',
         'DUE'

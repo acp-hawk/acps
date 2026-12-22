@@ -2,12 +2,13 @@
 
 **Release date:** December 21, 2026
 
-All code and deployment operations run on Windows/UniServerZ paths such as `C:\UniServerZ\www`.
+The repository root `C:\UniServerZ\www` is the master project and clean release; there is no `Master` subfolder. All code and deployment operations run from this root on Windows/UniServerZ.
 
 ## Core Rules
 
 - Load `config/env.php` before vendor or framework-specific environment code.
-- Never commit `.env`, `config/google/*.json`, photos, logs, CSV sales data, or private keys.
+- Use the root `cacert.pem` for Google API TLS requests.
+- Never commit or disclose `.env`, `config/google/*.json`, photos, logs, CSV sales data, or private keys. Never print secret values in logs or responses; rotate credentials if exposed.
 - Use `acps_env()` and `acps_env_bool()` instead of hardcoded location checks.
 - Preserve 250ms spacing in network hot-folder moves.
 - Card/QR amount formula: `($amt * 1.035) * 1.0675`.
