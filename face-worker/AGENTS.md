@@ -12,6 +12,7 @@ These instructions apply to `face-worker/`; also follow the root [AGENTS.md](../
 ## Service Operations
 
 - The default bind address is `0.0.0.0` and the default port is `3100`; configure them with `FACE_WORKER_BIND` and `FACE_WORKER_PORT`.
+- Santa hot-folder watching, composite processing, and the admin status indicator are enabled only when `ENABLE_SANTA_MODE=true`; restart the worker after changing the flag.
 - Before starting after `EADDRINUSE`, check `http://127.0.0.1:3100/stats`. A response with `worker_online: true` means the worker is already running; do not start another copy.
 - If another process owns the port, identify it before stopping anything. Do not terminate an unknown or supervisor-managed process.
 - `/stats` is a read-only status check. `/wake` and `/enqueue` trigger queue work and are not health-check requests.

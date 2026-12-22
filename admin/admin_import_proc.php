@@ -47,6 +47,8 @@ if ($cat_raw === false) {
 }
 $cat = unserialize($cat_raw);
 $locationSlug = (string)acps_env('LOCATION_SLUG', 'hawksnest');
+$santaModeEnabled = acps_env_bool('ENABLE_SANTA_MODE', false);
+if ($santaModeEnabled) require_once __DIR__ . '/santa_composite.php';
 
 function acp_atomic_json($path, array $data): bool {
     $json = json_encode($data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
@@ -128,6 +130,29 @@ function acp_enqueue_face_job(array $job): void {
     curl_close($ch);
 }
 
+function acp_write_santa_photostock_composite(string $sourcePath, string $backgroundPath, string $outputPath): bool {
+    if (!function_exists('curl_init')) return false;
+    $payload = json_encode([
+        'source_path' => realpath($sourcePath) ?: $sourcePath,
+        'background_path' => realpath($backgroundPath) ?: $backgroundPath,
+        'output_path' => $outputPath
+    ], JSON_UNESCAPED_SLASHES);
+    $workerHost = acps_env('FACE_WORKER_HOST', acps_env('MASTER_HOST', '127.0.0.1'));
+    $workerPort = (int)acps_env('FACE_WORKER_PORT', 3100);
+    $ch = curl_init('http://' . $workerHost . ':' . $workerPort . '/composite-santa');
+    curl_setopt($ch, CURLOPT_POST, true);
+    curl_setopt($ch, CURLOPT_POSTFIELDS, $payload);
+    curl_setopt($ch, CURLOPT_HTTPHEADER, ['Content-Type: application/json']);
+    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+    curl_setopt($ch, CURLOPT_CONNECTTIMEOUT_MS, 250);
+    curl_setopt($ch, CURLOPT_TIMEOUT_MS, 90000);
+    $response = curl_exec($ch);
+    $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+    $result = is_string($response) ? json_decode($response, true) : null;
+    return $httpCode === 200 && is_array($result) && ($result['ok'] ?? false) === true;
+}
+
 if (php_sapi_name() === 'cli') {
     if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
     $token = preg_replace('/[^a-zA-Z0-9_-]/', '', (string)($argv[1] ?? ''));
@@ -151,7 +176,8 @@ if (php_sapi_name() === 'cli') {
     $rangeLabel = timeToRange($importTime);
     $catName = $cat[$importType] ?? 'Unknown';
     $importDateTime = DateTime::createFromFormat('Y-m-d H:i:s', date('Y-m-d') . ' ' . $importTime);
-    if ($token === '' || $importType === '' || !$importDateTime || $rangeLabel === 'Invalid time format') {
+    if ($token === '' || $importType === '' || !$importDateTime || $rangeLabel === 'Invalid time format'
+        || ($importSource === 'santa_hotfolder' && !$santaModeEnabled)) {
         error_log('Invalid CLI import parameters for batch ' . $token);
         exit(1);
     }
@@ -310,6 +336,18 @@ function imagettfstroketext(&$image, $size, $angle, $x, $y, &$textcolor, &$strok
     return imagettftext($image, $size, $angle, $x, $y, $textcolor, $fontfile, $text);
 }
 
+$santaBackground = false;
+$santaBackgroundPath = null;
+if ($santaModeEnabled && $importType === '005') {
+    $santaBackgroundPath = realpath($dir_base . '/santa_bg.png');
+    if ($santaBackgroundPath && is_file($santaBackgroundPath)) {
+        $santaBackground = @imagecreatefrompng($santaBackgroundPath);
+    }
+    if (!$santaBackground) {
+        error_log('Santa numbered preview background unavailable at ' . $dir_base . '/santa_bg.png');
+    }
+}
+
 foreach ($images as $image) {
     $mtime = filemtime($image);
     $ctime = filectime($image);
@@ -376,6 +414,10 @@ foreach ($images as $image) {
                 imagettfstroketext($virtualImage, 60, 0, (600 / 2) - (strlen($text) * 18), 900 - 30, $font_color, $stroke_color, $font_path, $text, 3);
             }
 
+            if ($santaModeEnabled && $importType === '005' && $santaBackground) {
+                acp_composite_santa_green_screen($virtualImage, $santaBackground);
+            }
+
             // Add watermark
             $stamp = ($width >= $height) ? $landscapeStamp : $portraitStamp;
             if ($stamp) {
@@ -401,7 +443,20 @@ foreach ($images as $image) {
                 }
             }
 
-            imagejpeg($im, $webPath, 100);
+            if ($santaModeEnabled && $importType === '005' && $santaBackground) {
+                $webCompositeSaved = acp_write_santa_photostock_composite($rawPath, $santaBackgroundPath, $webPath);
+                if (!$webCompositeSaved) {
+                    error_log('Santa PhotoStock composite unavailable; using GD fallback for ' . $webPath);
+                    $webImage = imagecreatetruecolor($width, $height);
+                    imagecopy($webImage, $im, 0, 0, 0, 0, $width, $height);
+                    acp_composite_santa_green_screen($webImage, $santaBackground);
+                    $webCompositeSaved = imagejpeg($webImage, $webPath, 100);
+                    imagedestroy($webImage);
+                }
+                if (!$webCompositeSaved) error_log('Failed to save Santa PhotoStock composite: ' . $webPath);
+            } else {
+                imagejpeg($im, $webPath, 100);
+            }
             //Change permissions to read write
             chmod($rawPath, 0777);
             chmod($numberedPath, 0777);
@@ -461,6 +516,7 @@ foreach ($images as $image) {
 
 if ($landscapeStamp) imagedestroy($landscapeStamp);
 if ($portraitStamp) imagedestroy($portraitStamp);
+if ($santaBackground) imagedestroy($santaBackground);
 $endtime = time();
 
 $finalProgress = ['processed' => $processed, 'total' => $totalFiles, 'percent' => 100, 'status' => 'complete', 'error' => null, 'timestamp' => date('Y-m-d H:i:s')];

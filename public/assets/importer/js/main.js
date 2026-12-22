@@ -160,6 +160,31 @@
     });
 
     $(function () {
+        if ($('#santa-watch-status').length) {
+            function refreshSantaWatchStatus() {
+                $.getJSON('/admin/import_status.php?_=' + Date.now())
+                    .done(function (data) {
+                        var faces = data.faces || {};
+                        var santa = faces.santa_watch || {};
+                        var active = data.worker_online === true && santa.active === true;
+                        var count = parseInt(santa.imported_today || 0, 10);
+                        $('#santa-watch-status')
+                            .toggleClass('is-active', active)
+                            .toggleClass('is-offline', !active);
+                        $('#santa-watch-label').text(active
+                            ? 'Santa Auto-Watch: Active' + (count > 0 ? ' · ' + count + ' today' : '')
+                            : 'Santa Auto-Watch: Offline');
+                    })
+                    .fail(function () {
+                        $('#santa-watch-status').removeClass('is-active').addClass('is-offline');
+                        $('#santa-watch-label').text('Santa Auto-Watch: Offline');
+                    });
+            }
+
+            refreshSantaWatchStatus();
+            window.setInterval(refreshSantaWatchStatus, 10000);
+        }
+
         function syncSwitchTab() {
             var active = $('#adminTabNav .nav-link.active').attr('id');
             $('#gub-switch-tab').text(active === 'orders-tab' ? 'View Uploader' : 'Go to Orders');

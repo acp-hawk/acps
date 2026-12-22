@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../config/env.php';
+$santaModeEnabled = acps_env_bool('ENABLE_SANTA_MODE', false);
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
 header('Pragma: no-cache');
@@ -48,8 +49,16 @@ if (function_exists('curl_init')) {
     curl_close($ch);
     $health = json_decode((string)$response, true);
     $workerOnline = ($httpCode === 200 && is_array($health) && (($health['ok'] ?? false) === true));
+    if ($santaModeEnabled && $workerOnline && isset($health['santa_watch']) && is_array($health['santa_watch'])) {
+        $faces['santa_watch'] = $health['santa_watch'];
+    }
 }
 $faces['worker_online'] = $workerOnline;
+if (!$santaModeEnabled) {
+    unset($faces['santa_watch']);
+} elseif (!$workerOnline && isset($faces['santa_watch']) && is_array($faces['santa_watch'])) {
+    $faces['santa_watch']['active'] = false;
+}
 
 echo json_encode([
     'import' => $import,
