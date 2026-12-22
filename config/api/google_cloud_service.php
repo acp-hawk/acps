@@ -116,7 +116,8 @@ function acps_google_drive_request(string $method, string $path, $payload = null
     if (($response['status'] ?? 0) < 200 || ($response['status'] ?? 0) >= 300) {
         $detail = acps_google_error_detail($response);
         if (stripos($detail, 'storageQuotaExceeded') !== false) {
-            throw new RuntimeException('Google Drive reported storageQuotaExceeded. The service account has 0-byte personal-Drive quota; share an Editor folder owned by acps.moonshine@gmail.com or use a Workspace Shared Drive.');
+            throw new RuntimeException('Google Drive reported storageQuotaExceeded. The service account has 0-byte personal-Drive quota; share an Editor folder owned by digital@hawk.alleycat.photo
+ or use a Workspace Shared Drive.');
         }
         throw new RuntimeException('Drive API HTTP ' . ($response['status'] ?? 0) . ': ' . $detail);
     }

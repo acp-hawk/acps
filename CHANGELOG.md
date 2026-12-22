@@ -1,7 +1,7 @@
 # Changelog
 
 ## [9.1.0] - 2026-12-21
-- Added clean-room `Master/` release and location presets.
+- Added clean-room `Master/` release and location presets; that release has since been moved to the repository root (`C:\UniServerZ\www`).
 - Added Square live/CLI cash reporting with deduplication.
 - Added service-account Google Drive and email verification.
 - Fixed Electron/Fireside loopback and centralized feature toggles.

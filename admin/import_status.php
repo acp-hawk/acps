@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../config/env.php';
+$santaModeEnabled = acps_env_bool('ENABLE_SANTA_MODE', false);
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
 header('Pragma: no-cache');
@@ -31,7 +32,6 @@ if (!is_array($faces)) {
         'done_today' => 0,
         'failed_today' => 0,
         'detected_today' => 0,
-        'santa_watch' => ['folder' => null, 'active' => false, 'imported_today' => 0, 'last_image_id' => null, 'last_import_at' => null],
         'updated_at' => null
     ];
 }
@@ -49,12 +49,14 @@ if (function_exists('curl_init')) {
     curl_close($ch);
     $health = json_decode((string)$response, true);
     $workerOnline = ($httpCode === 200 && is_array($health) && (($health['ok'] ?? false) === true));
-    if ($workerOnline && isset($health['santa_watch']) && is_array($health['santa_watch'])) {
+    if ($santaModeEnabled && $workerOnline && isset($health['santa_watch']) && is_array($health['santa_watch'])) {
         $faces['santa_watch'] = $health['santa_watch'];
     }
 }
 $faces['worker_online'] = $workerOnline;
-if (!$workerOnline && isset($faces['santa_watch']) && is_array($faces['santa_watch'])) {
+if (!$santaModeEnabled) {
+    unset($faces['santa_watch']);
+} elseif (!$workerOnline && isset($faces['santa_watch']) && is_array($faces['santa_watch'])) {
     $faces['santa_watch']['active'] = false;
 }
 

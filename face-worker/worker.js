@@ -11,6 +11,7 @@ const tf = require('@tensorflow/tfjs');
 const wasm = require('@tensorflow/tfjs-backend-wasm');
 const faceapi = require('@vladmandic/face-api/dist/face-api.node-wasm.js');
 const dotenv = require('dotenv');
+const execFileAsync = promisify(execFile);
 
 sharp.cache(false);
 sharp.concurrency(1);
@@ -30,8 +31,8 @@ const PHOTOSTOCK_DIR = process.env.PHOTOSTOCK_BASE_DIR
   ? path.resolve(ADMIN_DIR, process.env.PHOTOSTOCK_BASE_DIR)
   : path.join(ROOT, 'photostock');
 const QUEUE_DIR = path.join(PHOTOS_DIR, 'face_queue');
-const DB_PATH = path.join(PHOTOS_DIR, 'faces.db');
 const STATUS_PATH = path.join(PHOTOS_DIR, 'face_status.json');
+const databasePathForDate = datePath => path.join(PHOTOS_DIR, datePath, 'faces.db');
 const SANTA_HOT_FOLDER = process.env.SANTA_HOT_FOLDER
   ? path.resolve(ROOT, process.env.SANTA_HOT_FOLDER)
   : path.join(PHOTOS_DIR, 'Santa');
@@ -39,7 +40,7 @@ const SANTA_FAILED_DIR = path.join(SANTA_HOT_FOLDER, 'failed');
 const SANTA_STATS_PATH = path.join(PHOTOS_DIR, 'santa_watch_stats.json');
 const ADMIN_IMPORT_SCRIPT = path.join(ADMIN_DIR, 'admin_import_proc.php');
 const PHP_CLI = process.env.ACPS_PHP_CLI || 'C:\\UniServerZ\\core\\php83\\php.exe';
-const execFileAsync = promisify(execFile);
+const santaBackgroundPath = path.join(PHOTOS_DIR, 'santa_bg.png');
 const MODEL_DIR = path.join(__dirname, 'node_modules', '@vladmandic', 'face-api', 'model');
 
 const MIN_FACE_WIDTH = 48;
@@ -73,55 +74,15 @@ function readSantaStats() {
   return { date_path: DATE_PATH(), imported_today: 0, last_image_id: null, last_import_at: null };
 }
 
-let santaWatchStats = readSantaStats();
+let santaWatchStats = SANTA_ENABLED ? readSantaStats() : null;
 
-function openSqlite() {
-  try {
-    const Database = require('better-sqlite3');
-    const db = new Database(DB_PATH);
-    db.pragma('journal_mode = WAL');
-    db.pragma('foreign_keys = ON');
-    return {
-      kind: 'better',
-      db,
-      exec(sql) { db.exec(sql); },
-      prepare(sql) { return db.prepare(sql); },
-      transaction(fn) { return db.transaction(fn); }
-    };
-  } catch (error) {
-    let DatabaseSync;
-    try {
-      ({ DatabaseSync } = require('node:sqlite'));
-    } catch (_) {
-      throw error;
-    }
-    const db = new DatabaseSync(DB_PATH);
-    db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
-    return {
-      kind: 'node',
-      db,
-      exec(sql) { db.exec(sql); },
-      prepare(sql) {
-        const statement = db.prepare(sql);
-        return {
-          run(...args) { return statement.run(...args); },
-          get(...args) { return statement.get(...args); },
-          all(...args) { return statement.all(...args); }
-        };
-      },
-      transaction(fn) {
-        return (...args) => {
-          db.exec('BEGIN');
-          try { const result = fn(...args); db.exec('COMMIT'); return result; }
-          catch (e) { db.exec('ROLLBACK'); throw e; }
-        };
-      }
-    };
-  }
-}
+let activeBackend = 'cpu';
+let workerOnline = true;
+let processing = false;
+let sqlite = null;
+let sqliteDatePath = '';
 
-const sqlite = openSqlite();
-sqlite.exec(`
+const DATABASE_SCHEMA = `
 CREATE TABLE IF NOT EXISTS images (
   doc_key TEXT PRIMARY KEY,
   date_path TEXT NOT NULL,
@@ -160,11 +121,70 @@ CREATE TABLE IF NOT EXISTS faces (
 CREATE INDEX IF NOT EXISTS idx_faces_date ON faces(date_path);
 CREATE INDEX IF NOT EXISTS idx_faces_image ON faces(image_id);
 CREATE INDEX IF NOT EXISTS idx_images_status ON images(status);
-`);
+`;
 
-let activeBackend = 'cpu';
-let workerOnline = true;
-let processing = false;
+function openSqlite(databasePath) {
+  try {
+    const Database = require('better-sqlite3');
+    const db = new Database(databasePath);
+    db.pragma('journal_mode = WAL');
+    db.pragma('foreign_keys = ON');
+    return {
+      kind: 'better',
+      db,
+      exec(sql) { db.exec(sql); },
+      prepare(sql) { return db.prepare(sql); },
+      transaction(fn) { return db.transaction(fn); },
+      close() { db.close(); }
+    };
+  } catch (error) {
+    let DatabaseSync;
+    try {
+      ({ DatabaseSync } = require('node:sqlite'));
+    } catch (_) {
+      throw error;
+    }
+    const db = new DatabaseSync(databasePath);
+    db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+    return {
+      kind: 'node',
+      db,
+      exec(sql) { db.exec(sql); },
+      prepare(sql) {
+        const statement = db.prepare(sql);
+        return {
+          run(...args) { return statement.run(...args); },
+          get(...args) { return statement.get(...args); },
+          all(...args) { return statement.all(...args); }
+        };
+      },
+      transaction(fn) {
+        return (...args) => {
+          db.exec('BEGIN');
+          try { const result = fn(...args); db.exec('COMMIT'); return result; }
+          catch (e) { db.exec('ROLLBACK'); throw e; }
+        };
+      },
+      close() { db.close(); }
+    };
+  }
+}
+
+function ensureDailyDatabase(datePath = DATE_PATH()) {
+  if (sqlite && sqliteDatePath === datePath) return sqlite;
+  if (sqlite && processing) return sqlite;
+
+  if (sqlite) sqlite.close();
+  const databasePath = databasePathForDate(datePath);
+  fs.mkdirSync(path.dirname(databasePath), { recursive: true });
+  sqlite = openSqlite(databasePath);
+  sqliteDatePath = datePath;
+  activeBackend = sqlite.kind;
+  sqlite.exec(DATABASE_SCHEMA);
+  return sqlite;
+}
+
+ensureDailyDatabase();
 
 const now = () => new Date().toISOString();
 
@@ -176,7 +196,8 @@ function atomicWriteJson(filePath, value) {
 
 function getStatusCounts() {
   const datePath = DATE_PATH();
-  if (santaWatchStats.date_path !== datePath) {
+  ensureDailyDatabase(datePath);
+  if (SANTA_ENABLED && santaWatchStats.date_path !== datePath) {
     santaWatchStats = { date_path: datePath, imported_today: 0, last_image_id: null, last_import_at: null };
   }
   const counts = {
@@ -189,15 +210,17 @@ function getStatusCounts() {
     done_today: 0,
     failed_today: 0,
     detected_today: 0,
-    santa_watch: {
+    updated_at: now()
+  };
+  if (SANTA_ENABLED) {
+    counts.santa_watch = {
       folder: SANTA_HOT_FOLDER,
       active: santaWatcherActive,
       imported_today: santaWatchStats.imported_today || 0,
       last_image_id: santaWatchStats.last_image_id || null,
       last_import_at: santaWatchStats.last_import_at || null
-    },
-    updated_at: now()
-  };
+    };
+  }
   try {
     counts.queued = sqlite.prepare("SELECT COUNT(*) AS c FROM images WHERE date_path=? AND status='queued'").get(datePath).c;
     counts.processing = sqlite.prepare("SELECT COUNT(*) AS c FROM images WHERE date_path=? AND status='processing'").get(datePath).c;
@@ -213,6 +236,7 @@ function updateStatus() {
 }
 
 function saveSantaStats() {
+  if (!SANTA_ENABLED) return;
   atomicWriteJson(SANTA_STATS_PATH, santaWatchStats);
   updateStatus();
 }
@@ -237,8 +261,10 @@ async function initBackend() {
 }
 
 function backfillExistingRawImages() {
+  ensureDailyDatabase();
   const locationSlug = process.env.LOCATION_SLUG || 'hawksnest';
   const photosRoot = PHOTOS_DIR;
+  const datePath = DATE_PATH();
   const rawFiles = [];
 
   function walk(directory) {
@@ -250,7 +276,7 @@ function backfillExistingRawImages() {
     }
   }
 
-  walk(photosRoot);
+  walk(path.join(photosRoot, datePath));
   const insert = sqlite.prepare(`INSERT INTO images
     (doc_key,date_path,image_id,category_code,category_name,time_range,raw_path,numbered_path,web_path,exif_date,status,face_count,candidate_faces,rejected_small,faces_error,created_at,updated_at)
     VALUES (@doc_key,@date_path,@image_id,'', '', '',@raw_path,@numbered_path,@web_path,'','queued',0,0,0,NULL,@created_at,@updated_at)
@@ -260,9 +286,6 @@ function backfillExistingRawImages() {
   for (const rawPath of rawFiles) {
     const imageId = path.basename(rawPath, path.extname(rawPath)).replace(/[^0-9]/g, '');
     if (!imageId) continue;
-    const normalized = rawPath.split(path.sep).join('/');
-    const dateMatch = normalized.match(/photos\/([0-9]{4}\/[0-9]{2}\/[0-9]{2})\/raw\//);
-    const datePath = dateMatch ? dateMatch[1] : DATE_PATH();
     const base = rawPath.replace(/[\\/]raw[\\/][^\\/]+\.jpg$/i, '');
     const numberedPath = path.join(base, 'numbered', imageId + '.jpg');
     const webPath = path.join(ROOT, 'photostock', imageId + '.jpg');
@@ -283,6 +306,9 @@ function backfillExistingRawImages() {
 }
 
 function ingestQueueFiles() {
+  const datePath = DATE_PATH();
+  ensureDailyDatabase(datePath);
+  if (sqliteDatePath !== datePath) return;
   const files = fs.readdirSync(QUEUE_DIR).filter(name => name.endsWith('.json')).sort();
   const insert = sqlite.prepare(`INSERT INTO images
     (doc_key,date_path,image_id,category_code,category_name,time_range,raw_path,numbered_path,web_path,exif_date,status,face_count,candidate_faces,rejected_small,faces_error,created_at,updated_at)
@@ -299,6 +325,8 @@ function ingestQueueFiles() {
     try {
       const job = JSON.parse(fs.readFileSync(full, 'utf8'));
       if (!job.doc_key || !job.raw_path) throw new Error('Invalid face job');
+      if (job.date_path !== datePath) continue;
+      if (!fs.existsSync(job.raw_path)) throw new Error('Face job source image is missing');
       job.created_at = job.created_at || now();
       job.updated_at = now();
       insert.run(job);
@@ -343,8 +371,10 @@ async function detectImage(buffer) {
 
 async function processNext() {
   if (processing) return;
+  const datePath = DATE_PATH();
+  ensureDailyDatabase(datePath);
   ingestQueueFiles();
-  const row = sqlite.prepare("SELECT * FROM images WHERE status='queued' ORDER BY created_at ASC LIMIT 1").get();
+  const row = sqlite.prepare("SELECT * FROM images WHERE date_path=? AND status='queued' ORDER BY created_at ASC LIMIT 1").get(datePath);
   if (!row) return;
 
   processing = true;
@@ -397,6 +427,7 @@ async function processNext() {
       .run(String(error && error.message ? error.message : error), now(), row.doc_key);
   } finally {
     processing = false;
+    if (sqliteDatePath !== DATE_PATH()) ensureDailyDatabase(DATE_PATH());
     updateStatus();
   }
 }
@@ -420,9 +451,7 @@ function isSantaJpegName(name) {
 function quarantineSantaFile(filePath, reason) {
   const name = path.basename(filePath);
   let destination = path.join(SANTA_FAILED_DIR, name);
-  if (fs.existsSync(destination)) {
-    destination = path.join(SANTA_FAILED_DIR, `${Date.now()}_${name}`);
-  }
+  if (fs.existsSync(destination)) destination = path.join(SANTA_FAILED_DIR, `${Date.now()}_${name}`);
   try {
     fs.renameSync(filePath, destination);
     pendingSantaFiles.delete(filePath);
@@ -447,8 +476,8 @@ function checkJpegEoi(filePath) {
       ? { ok: true }
       : { ok: false, error: 'JPEG EOI marker not present yet' };
   } catch (error) {
-    if (error.code === 'EBUSY' || error.code === 'EPERM' || error.code === 'EACCES') {
-      return { ok: false, busy: true, error: 'Canon still has the file open' };
+    if (['EBUSY', 'EPERM', 'EACCES'].includes(error.code)) {
+      return { ok: false, busy: true, error: 'Camera still has the file open' };
     }
     return { ok: false, error: error.message };
   } finally {
@@ -476,7 +505,7 @@ function moveFileWithFallback(source, destination) {
 }
 
 async function processSantaBatch(readyFiles) {
-  if (santaBatchRunning || readyFiles.length === 0) return;
+  if (!SANTA_ENABLED || santaBatchRunning || readyFiles.length === 0) return;
   santaBatchRunning = true;
   const token = `santa_auto_${Date.now()}_${Math.random().toString(16).slice(2, 10)}`;
   const incomingRoot = path.join(ADMIN_DIR, 'incoming');
@@ -503,19 +532,12 @@ async function processSantaBatch(readyFiles) {
     fs.writeFileSync(tempParamsPath, JSON.stringify(params), { flag: 'wx' });
     fs.renameSync(tempParamsPath, paramsPath);
 
-    if (!fs.existsSync(PHP_CLI)) {
-      throw new Error(`PHP CLI not found: ${PHP_CLI}`);
-    }
-
+    if (!fs.existsSync(PHP_CLI)) throw new Error(`PHP CLI not found: ${PHP_CLI}`);
     const { stdout } = await execFileAsync(PHP_CLI, [
       '-d', 'register_argc_argv=1',
       ADMIN_IMPORT_SCRIPT,
       token
-    ], {
-      cwd: ADMIN_DIR,
-      windowsHide: true,
-      maxBuffer: 1024 * 1024
-    });
+    ], { cwd: ADMIN_DIR, windowsHide: true, maxBuffer: 1024 * 1024 });
 
     const jsonMatch = String(stdout).match(/\{[\s\S]*\}/);
     const result = jsonMatch ? JSON.parse(jsonMatch[0]) : null;
@@ -531,22 +553,19 @@ async function processSantaBatch(readyFiles) {
     santaWatchStats.last_image_id = result.last_image_id || santaWatchStats.last_image_id || null;
     santaWatchStats.last_import_at = now();
     saveSantaStats();
-    console.log(`[Santa watcher] Imported ${imported} image(s); last image ID ${santaWatchStats.last_image_id || 'unknown'}`);
+    console.log(`[Santa watcher] Imported ${imported} image(s)`);
 
-    // Drain the newly written PHP face jobs immediately instead of waiting for the poll.
     ingestQueueFiles();
     await processQueueTick();
   } catch (error) {
     console.error(`[Santa watcher] Batch ${token} failed: ${error.message}`);
-    // If PHP did not consume staged files, restore them to the hot folder for retry.
     for (const item of movedFiles) {
-      if (fs.existsSync(item.stagedPath)) {
-        try {
-          moveFileWithFallback(item.stagedPath, item.path);
-          pendingSantaFiles.delete(item.path);
-        } catch (restoreError) {
-          console.error(`[Santa watcher] Could not restore ${item.name}: ${restoreError.message}`);
-        }
+      if (!fs.existsSync(item.stagedPath)) continue;
+      try {
+        moveFileWithFallback(item.stagedPath, item.path);
+        pendingSantaFiles.delete(item.path);
+      } catch (restoreError) {
+        console.error(`[Santa watcher] Could not restore ${item.name}: ${restoreError.message}`);
       }
     }
     try { if (fs.existsSync(paramsPath)) fs.unlinkSync(paramsPath); } catch (_) {}
@@ -558,7 +577,7 @@ async function processSantaBatch(readyFiles) {
 }
 
 async function scanSantaHotFolder() {
-  if (santaScanRunning || santaBatchRunning) return;
+  if (!SANTA_ENABLED || santaScanRunning || santaBatchRunning) return;
   santaScanRunning = true;
   const readyFiles = [];
   const observed = new Set();
@@ -570,7 +589,6 @@ async function scanSantaHotFolder() {
       if (!entry.isFile() || !isSantaJpegName(entry.name)) continue;
       const filePath = path.join(SANTA_HOT_FOLDER, entry.name);
       observed.add(filePath);
-
       let stat;
       try { stat = await fs.promises.stat(filePath); }
       catch (_) { continue; }
@@ -578,18 +596,10 @@ async function scanSantaHotFolder() {
 
       let pending = pendingSantaFiles.get(filePath);
       if (!pending) {
-        pending = {
-          size: stat.size,
-          mtimeMs: stat.mtimeMs,
-          firstSeenAt: checkAt,
-          lastChangedAt: checkAt,
-          lastValidationAt: 0,
-          lastError: ''
-        };
+        pending = { size: stat.size, mtimeMs: stat.mtimeMs, lastChangedAt: checkAt, lastValidationAt: 0, lastError: '' };
         pendingSantaFiles.set(filePath, pending);
         continue;
       }
-
       if (pending.size !== stat.size || pending.mtimeMs !== stat.mtimeMs) {
         pending.size = stat.size;
         pending.mtimeMs = stat.mtimeMs;
@@ -597,56 +607,45 @@ async function scanSantaHotFolder() {
         pending.lastError = '';
         continue;
       }
-
       if (checkAt - pending.lastChangedAt < 450) continue;
 
       const eoi = checkJpegEoi(filePath);
       if (!eoi.ok) {
         pending.lastError = eoi.error;
-        if (!eoi.busy && checkAt - pending.lastChangedAt >= 30000) {
-          quarantineSantaFile(filePath, eoi.error);
-        }
+        if (!eoi.busy && checkAt - pending.lastChangedAt >= 30000) quarantineSantaFile(filePath, eoi.error);
         continue;
       }
-
       if (checkAt - pending.lastValidationAt >= 2000) {
         pending.lastValidationAt = checkAt;
-        try {
-          await validateSantaJpeg(filePath);
-        } catch (error) {
+        try { await validateSantaJpeg(filePath); }
+        catch (error) {
           pending.lastError = error.message;
-          if (checkAt - pending.lastChangedAt >= 30000) {
-            quarantineSantaFile(filePath, error.message);
-          }
+          if (checkAt - pending.lastChangedAt >= 30000) quarantineSantaFile(filePath, error.message);
           continue;
         }
       } else if (pending.lastError) {
         continue;
       }
-
       readyFiles.push({ path: filePath, name: entry.name, mtimeMs: stat.mtimeMs });
     }
 
     for (const filePath of pendingSantaFiles.keys()) {
       if (!observed.has(filePath) && !fs.existsSync(filePath)) pendingSantaFiles.delete(filePath);
     }
-
     readyFiles.sort((a, b) => a.mtimeMs - b.mtimeMs || a.name.localeCompare(b.name));
   } catch (error) {
     console.error(`[Santa watcher] Scan failed: ${error.message}`);
   } finally {
     santaScanRunning = false;
   }
-
   if (readyFiles.length && !santaBatchRunning) await processSantaBatch(readyFiles);
 }
 
 function startSantaHotFolderWatcher() {
-  if (santaWatcherActive) return;
+  if (!SANTA_ENABLED || santaWatcherActive) return;
   santaWatcherActive = true;
   fs.mkdirSync(SANTA_HOT_FOLDER, { recursive: true });
   fs.mkdirSync(SANTA_FAILED_DIR, { recursive: true });
-
   try {
     santaFsWatcher = fs.watch(SANTA_HOT_FOLDER, () => {
       clearTimeout(santaDebounceTimer);
@@ -656,7 +655,6 @@ function startSantaHotFolderWatcher() {
   } catch (error) {
     console.warn(`[Santa watcher] fs.watch unavailable: ${error.message}`);
   }
-
   scanSantaHotFolder().catch(error => console.error(`[Santa watcher] Initial scan failed: ${error.message}`));
   setInterval(() => scanSantaHotFolder().catch(error => console.error(`[Santa watcher] Poll failed: ${error.message}`)), 1000);
   updateStatus();
@@ -684,7 +682,10 @@ async function descriptorsFromBuffer(buffer) {
 
 async function search(reqBody) {
   let references = [];
-  const datePath = reqBody.datePath ? String(reqBody.datePath).replace(/[^0-9/]/g, '') : '';
+  const requestedDatePath = reqBody.datePath ? String(reqBody.datePath).replace(/[^0-9/]/g, '') : '';
+  const datePath = DATE_PATH();
+  if (requestedDatePath && requestedDatePath !== datePath) return [];
+  ensureDailyDatabase(datePath);
   const threshold = Math.max(0.01, Math.min(2.0, Number(reqBody.threshold || 0.55)));
   const limit = Math.max(1, Math.min(500, Number(reqBody.limit || 60)));
 
@@ -694,12 +695,7 @@ async function search(reqBody) {
     references = await descriptorsFromBuffer(Buffer.from(base64, 'base64'));
   } else if (reqBody.referenceImageId) {
     const imageId = String(reqBody.referenceImageId).replace(/[^0-9]/g, '');
-    let imageRows;
-    if (datePath) {
-      imageRows = sqlite.prepare('SELECT doc_key FROM images WHERE image_id=? AND date_path=? LIMIT 1').all(imageId, datePath);
-    } else {
-      imageRows = sqlite.prepare('SELECT doc_key FROM images WHERE image_id=? LIMIT 1').all(imageId);
-    }
+    const imageRows = sqlite.prepare('SELECT doc_key FROM images WHERE image_id=? AND date_path=? LIMIT 1').all(imageId, datePath);
     for (const imageRow of imageRows) {
       const faceRows = sqlite.prepare('SELECT descriptor FROM faces WHERE doc_key=? ORDER BY face_index').all(imageRow.doc_key);
       for (const faceRow of faceRows) {
@@ -710,14 +706,8 @@ async function search(reqBody) {
 
   if (references.length === 0) return [];
 
-  let faceRows;
-  if (datePath) {
-    faceRows = sqlite.prepare(`SELECT f.*, i.category_code,i.category_name,i.time_range,i.numbered_path,i.web_path
-      FROM faces f LEFT JOIN images i ON i.doc_key=f.doc_key WHERE f.date_path=?`).all(datePath);
-  } else {
-    faceRows = sqlite.prepare(`SELECT f.*, i.category_code,i.category_name,i.time_range,i.numbered_path,i.web_path
-      FROM faces f LEFT JOIN images i ON i.doc_key=f.doc_key`).all();
-  }
+  const faceRows = sqlite.prepare(`SELECT f.*, i.category_code,i.category_name,i.time_range,i.numbered_path,i.web_path
+    FROM faces f LEFT JOIN images i ON i.doc_key=f.doc_key WHERE f.date_path=?`).all(datePath);
 
   const bestByImage = new Map();
   for (const faceRow of faceRows) {
@@ -771,7 +761,6 @@ async function compositeSantaPhotostock(sourcePath, backgroundPath, outputPath) 
   const source = path.resolve(String(sourcePath || ''));
   const background = path.resolve(String(backgroundPath || ''));
   const output = path.resolve(String(outputPath || ''));
-
   if (!isPathInside(PHOTOS_DIR, source) || !isPathInside(PHOTOS_DIR, background) || !isPathInside(PHOTOSTOCK_DIR, output)) {
     throw new Error('Santa composite paths are outside configured photo roots');
   }
@@ -781,16 +770,12 @@ async function compositeSantaPhotostock(sourcePath, backgroundPath, outputPath) 
   if (!fs.existsSync(source) || !fs.existsSync(background) || !fs.existsSync(path.dirname(output))) {
     throw new Error('Santa composite source, background, or output directory is missing');
   }
-
   const sourceMetadata = await sharp(source, { failOn: 'error' }).metadata();
   if (sourceMetadata.format !== 'jpeg' || !sourceMetadata.width || !sourceMetadata.height) {
     throw new Error('Expected a readable JPEG source image');
   }
   const width = sourceMetadata.width;
   const height = sourceMetadata.height;
-
-  // Score green as G - mean(R,B), then map green-dominant values to a soft
-  // transparent alpha. libvips performs these operations in native code.
   const mask = await sharp(source)
     .removeAlpha()
     .recomb([
@@ -802,7 +787,6 @@ async function compositeSantaPhotostock(sourcePath, backgroundPath, outputPath) 
     .linear(-3.5, 305)
     .raw()
     .toBuffer();
-
   const foregroundPng = await sharp(source)
     .joinChannel(mask, { raw: { width, height, channels: 1 } })
     .png()
@@ -811,7 +795,6 @@ async function compositeSantaPhotostock(sourcePath, backgroundPath, outputPath) 
     .resize(width, height, { fit: 'cover', position: 'centre' })
     .png()
     .toBuffer();
-
   await sharp(foregroundPng)
     .composite([{ input: backgroundPng, blend: 'dest-over' }])
     .jpeg({ quality: 100, chromaSubsampling: '4:4:4' })
@@ -837,14 +820,15 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     if (req.method === 'GET' && req.url === '/health') {
-      res.end(JSON.stringify({
+      const health = {
         ok: true,
         worker_online: true,
         backend: activeBackend,
-        db: DB_PATH,
-        santa_watch: getStatusCounts().santa_watch,
+        db: databasePathForDate(sqliteDatePath || DATE_PATH()),
         updated_at: now()
-      }));
+      };
+      if (SANTA_ENABLED) health.santa_watch = getStatusCounts().santa_watch;
+      res.end(JSON.stringify(health));
       return;
     }
     if (req.method === 'GET' && req.url === '/stats') {
@@ -869,7 +853,7 @@ const server = http.createServer(async (req, res) => {
       res.end(JSON.stringify({ ok: true, matches, backend: activeBackend }));
       return;
     }
-    if (req.method === 'POST' && req.url === '/composite-santa') {
+    if (SANTA_ENABLED && req.method === 'POST' && req.url === '/composite-santa') {
       const body = await readJson(req);
       const result = await compositeSantaPhotostock(body.source_path, body.background_path, body.output_path);
       res.end(JSON.stringify({ ok: true, ...result }));
@@ -887,7 +871,7 @@ const server = http.createServer(async (req, res) => {
   try {
     await initBackend();
     workerOnline = true;
-    sqlite.prepare("UPDATE images SET status='queued', updated_at=? WHERE status='processing'").run(now());
+    sqlite.prepare("UPDATE images SET status='queued', updated_at=? WHERE date_path=? AND status='processing'").run(now(), DATE_PATH());
     backfillExistingRawImages();
     ingestQueueFiles();
     updateStatus();

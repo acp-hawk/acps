@@ -1,47 +1,39 @@
 <?php
+require_once __DIR__ . '/config/env.php';
+
 /**
  * ACPS90 Google Auth Setup Tool v9.0
  * Run this from CLI: php auth_setup.php
  * This script generates the permanent token.json for GMailer.
  */
 
-$credentialsPath = __DIR__ . '/config/google/credentials.json';
 $tokenPath = __DIR__ . '/config/google/token.json';
 
 $credentialsDir = __DIR__ . '/config/google';
-
-# Prefer explicit env var if provided
-$credentialsPath = getenv('GC_CLIENT_SECRETS_PATH') ?: '';
-
-# Common default
-if (empty($credentialsPath)) {
-    $credentialsPath = $credentialsDir . '/credentials.json';
-}
-
-# If the default doesn't exist, try to find any client_secret_*.json file in the folder
-if (!file_exists($credentialsPath)) {
-    $matches = glob($credentialsDir . '/client_secret_*.json');
-    if (!empty($matches)) {
-        $credentialsPath = $matches[0];
+$credentialsPath = '';
+$configuredPath = acps_env('GC_CLIENT_SECRETS_PATH', '');
+if ($configuredPath !== '') {
+    $normalizedPath = str_replace(['/', '\\'], DIRECTORY_SEPARATOR, $configuredPath);
+    $isAbsolute = str_starts_with($normalizedPath, DIRECTORY_SEPARATOR)
+        || preg_match('/^[A-Za-z]:/', $normalizedPath) === 1;
+    $configuredCandidate = $isAbsolute
+        ? $normalizedPath
+        : __DIR__ . DIRECTORY_SEPARATOR . $normalizedPath;
+    if (is_file($configuredCandidate)) {
+        $credentialsPath = $configuredCandidate;
+    } else {
+        $credentialsCandidate = $credentialsDir . DIRECTORY_SEPARATOR . basename($normalizedPath);
+        if (is_file($credentialsCandidate)) $credentialsPath = $credentialsCandidate;
     }
 }
 
-$credentialsDir = __DIR__ . '/config/google';
-
-# Prefer explicit env var if provided
-$credentialsPath = getenv('GC_CLIENT_SECRETS_PATH') ?: '';
-
-# Common default
-if (empty($credentialsPath)) {
+// Keep the setup and mailer on the same client when no configured path exists.
+if ($credentialsPath === '' && is_file($credentialsDir . '/credentials.json')) {
     $credentialsPath = $credentialsDir . '/credentials.json';
 }
-
-# If the default doesn't exist, try to find any client_secret_*.json file in the folder
-if (!file_exists($credentialsPath)) {
+if ($credentialsPath === '') {
     $matches = glob($credentialsDir . '/client_secret_*.json');
-    if (!empty($matches)) {
-        $credentialsPath = $matches[0];
-    }
+    if (!empty($matches)) $credentialsPath = $matches[0];
 }
 
 if (!file_exists($credentialsPath)) {
@@ -84,7 +76,8 @@ $authUrl = "https://accounts.google.com/o/oauth2/v2/auth?" . http_build_query([
 ]);
 
 echo "1. Visit this URL in your browser:\n\n" . $authUrl . "\n\n";
-echo "2. Log in as hawksnest@alleycatphoto.com\n";
+echo "2. Log in as digital@hawk.alleycat.photo
+\n";
 echo "3. After approving, you will land on a 'This site can’t be reached' localhost page.\n";
 echo "4. Copy the 'code' parameter from the URL bar (e.g., localhost/?code=4/0Af...) and paste it here:\n";
 
