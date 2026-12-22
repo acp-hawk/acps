@@ -36,7 +36,7 @@ $dir_base = getenv('PHOTOS_BASE_DIR') ?: __DIR__ . '/../photos';
 $date_path = date('Y/m/d');
 $thiscount = 0;
 
-$photostock_base = getenv('PHOTOSTOCK_BASE_DIR') ?: __DIR__ . "/../photostock";
+$photostock_base = getenv('PHOTOSTOCK_BASE_DIR') ?: __DIR__ . "/../../photostock";
 $photostock = $photostock_base . "/" . date('Y') . " " . getenv('PHOTOSTOCK_SLUG')  . "/" . date('F') . " " . date('Y') . "/" . date('F d, Y');
 
 // Load categories
