@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/../env.php';
 /**
  * ACPS 9.0 Central Checkout API
  * Replaces cart_process_send.php and cart_process_cash.php
@@ -7,12 +8,6 @@
 
 // Load environment
 require_once __DIR__ . '/../../vendor/autoload.php';
-try {
-    $dotenv = Dotenv\Dotenv::createImmutable(__DIR__ . '/../../');
-    $dotenv->load();
-} catch (\Dotenv\Exception\InvalidPathException $e) {
-    // Silently ignore if .env doesn't exist
-}
 
 // Square SDK imports (if needed for QR verification)
 use Square\Legacy\SquareClientBuilder;
@@ -22,6 +17,7 @@ use Square\Legacy\Environment;
 header('Content-Type: application/json');
 require_once __DIR__ . '/../../admin/config.php';
 include(__DIR__ . '/../../shopping_cart.class.php');
+require_once __DIR__ . '/print_variant.php';
 
 // Initialize
 if (session_status() === PHP_SESSION_NONE) session_start();
@@ -75,7 +71,11 @@ function acp_watermark_image($source, $dest) {
     
     $success = imagejpeg($photo, $dest, 85);
 
-    
+    imagedestroy($res_stamp);
+    imagedestroy($stamp);
+    imagedestroy($photo);
+    clearstatcache(true, $dest);
+
     return $success;
 }
 
@@ -226,11 +226,27 @@ $message .= "ITEMS ORDERED:\r\n-----------------------------\r\n";
 
 // Cart Items
 $items = $Cart->getItems();
+$santaVariants = $_SESSION['santa_variants'] ?? [];
 foreach ($items as $order_code => $quantity) {
     $price = $Cart->getItemPrice($order_code);
     $total_price += ($quantity * $price);
     $imgID = method_exists($Cart, 'getImageID') ? $Cart->getImageID($order_code) : getImageID_Fallback($order_code);
-    $message .= "[$quantity] " . $Cart->getItemName($order_code) . " ($imgID)\r\n";
+    [$prod_code] = explode('-', $order_code);
+    $photoSanta = $santaVariants[$imgID] ?? [];
+    if ($prod_code === 'EML' && !empty($photoSanta['santa'])) {
+        $message .= "[$quantity] 5x7 Santa Email ($imgID)\r\n";
+    } elseif ($prod_code === '5x7' && !empty($photoSanta['5x7'])) {
+        $message .= "[" . (int)$photoSanta['5x7'] . "] 5x7 Santa Print ($imgID)\r\n";
+    } elseif ($prod_code === '8x10' && (!empty($photoSanta['8x10']) || !empty($photoSanta['8x10vcs']))) {
+        if (!empty($photoSanta['8x10'])) {
+            $message .= "[" . (int)$photoSanta['8x10'] . "] 8x10 Santa Print ($imgID)\r\n";
+        }
+        if (!empty($photoSanta['8x10vcs'])) {
+            $message .= "[" . (int)$photoSanta['8x10vcs'] . "] 8x10 Santa Composite ($imgID)\r\n";
+        }
+    } else {
+        $message .= "[$quantity] " . $Cart->getItemName($order_code) . " ($imgID)\r\n";
+    }
 }
 
 $message .= "-----------------------------\r\nVisit us online:\r\nhttp://www.alleycatphoto.net\r\n";
@@ -255,18 +271,18 @@ $isPaid = ($paymentMethod !== 'cash'); // Square, QR, Credit = Paid. Cash = Pend
 // If you need to test cash orders that queue email, use order_action.php dashboard button
 
 if ($isPaid) {
-        // A. SPOOL EMAIL (only if order contains email items)
-        // First: count email items
-        $email_item_count = 0;
+        // A. SPOOL EMAIL (only non-Santa digital items)
+        $normal_email_items = [];
         foreach ($items as $order_code => $quantity) {
             [$prod_code, $photo_id] = explode('-', $order_code);
-            if (trim($prod_code) == 'EML' && $quantity > 0) {
-                $email_item_count += $quantity;
+            $photoSanta = $santaVariants[$photo_id] ?? [];
+            if (trim($prod_code) === 'EML' && $quantity > 0 && empty($photoSanta['santa'])) {
+                $normal_email_items[$photo_id] = (int)$quantity;
             }
         }
         
-        // Only queue to email if: email address provided AND email items exist
-        if ($txtEmail != '' && $email_item_count > 0) {
+        // Only queue to Google mailer if an ordinary digital item exists.
+        if ($txtEmail !== '' && !empty($normal_email_items)) {
         //$filePath = $dirname . $date_path . "/emails/" . $orderID;
         //if (!is_dir($toPath)) mkdir($toPath, 0777, true);
         //if (!is_dir($filePath)) mkdir($filePath, 0777, true);
@@ -290,13 +306,10 @@ if ($isPaid) {
         if (!is_dir($mailer_spool)) @mkdir($mailer_spool, 0777, true);
         
         // Copy email photos to spooler queue
-        foreach ($items as $order_code => $quantity) {
-            [$prod_code, $photo_id] = explode('-', $order_code);
-            if (trim($prod_code) == 'EML' && $quantity > 0) {
-                $src = $dirname . $date_path . "/raw/$photo_id.jpg";
-                if (file_exists($src)) {
-                    @copy($src, "$mailer_spool/$photo_id.jpg");
-                }
+        foreach ($normal_email_items as $photo_id => $quantity) {
+            $src = $dirname . $date_path . "/raw/$photo_id.jpg";
+            if (file_exists($src)) {
+                @copy($src, "$mailer_spool/$photo_id.jpg");
             }
         }
         
@@ -333,20 +346,54 @@ if ($isPaid) {
         foreach ($items as $order_code => $quantity) {
             [$prod_code, $photo_id] = explode('-', $order_code);
             $prod_code = trim($prod_code);
+            $photoSanta = $santaVariants[$photo_id] ?? [];
+
+            if ($prod_code === 'EML' && $quantity > 0 && !empty($photoSanta['santa'])) {
+                $sourcefile = $dirname . $date_path . "/raw/$photo_id.jpg";
+                if (file_exists($sourcefile) && $txtEmail !== '') {
+                    for ($i = 1; $i <= (int)$quantity; $i++) {
+                        $darkroomCode = acp_darkroom_product_code('5x7', 'V', 'santa_email');
+                        $filename = sprintf("%s-%s-%s-%d.jpg", $orderID, $photo_id, $darkroomCode, $i);
+                        $destfile = $printer_spool . $filename;
+                        $watermark_ok = acp_watermark_image($sourcefile, $destfile);
+                        $metadata_ok = $watermark_ok && acp_set_user_comment($destfile, $txtEmail);
+                        if ($metadata_ok) {
+                            usleep(250000);
+                        } else {
+                            $failure = $watermark_ok ? 'EXIFTOOL_OR_USERCOMMENT' : 'WATERMARK_OR_SOURCE';
+                            error_log("Santa email print metadata failed for Order $orderID, photo $photo_id ($failure; file_preserved_for_spooler_retry; source_exists=" . (file_exists($sourcefile) ? 'yes' : 'no') . ")");
+                        }
+                    }
+                }
+                continue;
+            }
             
             if ($prod_code !== 'EML' && $quantity > 0) {
                 $sourcefile = $dirname . $date_path . "/raw/$photo_id.jpg";
                 if (file_exists($sourcefile)) {
+                    $printVariants = [['variant' => 'normal', 'quantity' => (int)$quantity]];
+                    if ($prod_code === '5x7' && !empty($photoSanta['5x7'])) {
+                        $printVariants = [['variant' => 'santa', 'quantity' => (int)$photoSanta['5x7']]];
+                    } elseif ($prod_code === '8x10' && (!empty($photoSanta['8x10']) || !empty($photoSanta['8x10vcs']))) {
+                        $printVariants = [];
+                        if (!empty($photoSanta['8x10'])) $printVariants[] = ['variant' => 'santa', 'quantity' => (int)$photoSanta['8x10']];
+                        if (!empty($photoSanta['8x10vcs'])) $printVariants[] = ['variant' => 'composite', 'quantity' => (int)$photoSanta['8x10vcs']];
+                    }
                     $orientation = 'V';
                     $imgInfo = @getimagesize($sourcefile);
                     if ($imgInfo && isset($imgInfo[0], $imgInfo[1])) {
                         $orientation = ($imgInfo[0] > $imgInfo[1]) ? 'H' : 'V';
                     }
 
-                    for ($i = 1; $i <= $quantity; $i++) {
-                        $filename = sprintf("%s-%s-%s%s-%d.jpg", $orderID, $photo_id, $prod_code, $orientation, $i);
-                        acp_watermark_image($sourcefile, $printer_spool . $filename);
-                        usleep(250000); // 0.25 second delay between files to ensure FS/network write completes
+                    foreach ($printVariants as $printVariant) {
+                        $variant = $printVariant['variant'];
+                        $variantQty = $printVariant['quantity'];
+                        $darkroomCode = acp_darkroom_product_code($prod_code, $orientation, $variant);
+                        for ($i = 1; $i <= $variantQty; $i++) {
+                            $filename = sprintf("%s-%s-%s-%d.jpg", $orderID, $photo_id, $darkroomCode, $i);
+                            acp_watermark_image($sourcefile, $printer_spool . $filename);
+                            usleep(250000); // 0.25 second delay between files to ensure FS/network write completes
+                        }
                     }
                 }
             }

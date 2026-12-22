@@ -5,6 +5,7 @@
  */
 
 namespace Example;
+require_once dirname(__DIR__, 2) . '/config/env.php';
 
 error_reporting(E_ALL);
 ini_set('display_errors', 1);
@@ -47,7 +48,7 @@ use Square\SquareClient;
 use Square\Environments;
 
 // Config from Environment
-$accessToken = $_ENV['SQUARE_ACCESS_TOKEN'] ?? 'EAAAl93uP0kau9OR4Me9PmScvdvhWB_9RlflfeJkawOlmnZHTDw5-0q_JjDQ-3BB';
+$accessToken = acps_env('SQUARE_ACCESS_TOKEN', '');
 $envSetting  = strtolower($_ENV['ENVIRONMENT'] ?? 'production');
 $environment = ($envSetting === 'production') ? Environments::Production : Environments::Sandbox;
 

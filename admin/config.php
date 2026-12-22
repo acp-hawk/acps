@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/../config/env.php';
 //*********************************************************************//
 //       _____  .__  .__                 _________         __          //
 //      /  _  \ |  | |  |   ____ ___.__. \_   ___ \_____ _/  |_        //
@@ -19,18 +20,10 @@
 ini_set('log_errors', 1);     // Log errors to a file
 ini_set('error_log', __DIR__.'/logs/import_php_error.log');
 
-// Load Composer autoloader and .env (if present) so environment vars are available
+// Load Composer autoloader for downstream application code.
 $vendorAutoload = __DIR__ . '/../vendor/autoload.php';
 if (file_exists($vendorAutoload)) {
     require_once $vendorAutoload;
-    if (class_exists('Dotenv\\Dotenv')) {
-        try {
-            $dotenv = Dotenv\Dotenv::createImmutable(dirname(__DIR__));
-            $dotenv->safeLoad();
-        } catch (Exception $e) {
-            error_log('Failed to load .env: ' . $e->getMessage());
-        }
-    }
 }
 
 // Create logs directory if it doesn't exist

@@ -1,4 +1,6 @@
 <?php
+require_once __DIR__ . '/config/env.php';
+require_once __DIR__ . '/config/api/google_cloud_service.php';
 //*********************************************************************//
 //       _____  .__  .__                 _________         __           //
 //      /  _  \ |  | |  |   ____ ___.__. \_   ___ \_____ _/  |_         //
@@ -16,7 +18,8 @@ require_once __DIR__ . '/admin/config.php';
 require_once __DIR__ . '/config/api/google_auth_service.php'; // Add Service Account Helper
 $credentialsPath = __DIR__ . '/config/google/credentials.json';
 $tokenPath = __DIR__ . '/config/google/token.json';
-define('SENDER_EMAIL', getenv('LOCATION_EMAIL') ?: 'hawksnest@alleycatphoto.com');
+define('SENDER_EMAIL', getenv('LOCATION_EMAIL') ?: 'digital@hawk.alleycat.photo
+');
 
 error_reporting(E_ALL);
 ini_set('log_errors', 1);
@@ -27,6 +30,7 @@ ignore_user_abort();
 
 $order_id = $argv[1] ?? null;
 if (!$order_id) die("No Order ID provided.\n");
+$force_retry = in_array('--retry', $argv, true);
 
 // Define lock file location at the start
 $lock_file_extension = '.gmailer_processing';
@@ -83,6 +87,19 @@ $info_file = null;
 
 // Try today's date
 $date_path = date("Y/m/d");
+$sent_marker_candidates = [
+    $base_dir . "/photos/$date_path/emails/$order_id/gmail_sent.json",
+    $base_dir . "/photos/" . date("Y/m/d", strtotime('-1 day')) . "/emails/$order_id/gmail_sent.json",
+];
+if (!$force_retry) {
+    foreach ($sent_marker_candidates as $sent_marker) {
+        if (file_exists($sent_marker)) {
+            acp_log_event($order_id, "GMAILER_SKIP_ALREADY_SENT: marker found at $sent_marker");
+            echo "INFO: Order $order_id was already sent; pass --retry to send it again.\n";
+            exit(0);
+        }
+    }
+}
 $candidate_path = $base_dir . "/photos/$date_path/spool/mailer/$order_id/";
 $candidate_info = $candidate_path . "info.txt";
 if (file_exists($candidate_info)) {
@@ -263,25 +280,14 @@ if (file_exists($info_file) && !file_exists($archive_path . 'info.txt')) {
 
 // --- TOKEN MGMT ---
 function get_valid_token($credPath, $tokenPath) {
-    // Try OAuth2 first (for Google Drive uploads with user quota)
+    // The mailer needs a mailbox-backed OAuth token for Gmail send.
     $oauth_token = get_oauth_token();
     if ($oauth_token) {
         acp_log_event($GLOBALS['order_id'], "TOKEN_SOURCE: Using OAuth2 token");
         return $oauth_token;
     }
-    
-    // Service account fallback is disabled by default to avoid unauthorized Google API calls
-    if (getenv('GOOGLE_USE_SERVICE_ACCOUNT') === '1' || getenv('GOOGLE_APPLICATION_CREDENTIALS')) {
-        try {
-            acp_log_event($GLOBALS['order_id'], "TOKEN_SOURCE: Service Account (fallback)");
-            return get_service_account_token();
-        } catch (Exception $e) {
-            acp_log_event($GLOBALS['order_id'], "TOKEN_SOURCE_FAILED: Service account auth failed - " . $e->getMessage());
-            return null;
-        }
-    }
 
-    acp_log_event($GLOBALS['order_id'], "TOKEN_SOURCE: No OAuth token available, service-account fallback disabled");
+    acp_log_event($GLOBALS['order_id'], "TOKEN_SOURCE_FAILED: Mail delivery requires valid mailbox OAuth credentials; service-account fallback is not valid for Gmail send");
     return null;
 }
 
@@ -308,6 +314,36 @@ function get_oauth_token() {
             }
         }
     }
+
+    if (!$client_id || !$client_secret) {
+        $configured_path = getenv('GC_CLIENT_SECRETS_PATH') ?: '';
+        $credential_candidates = [];
+        if ($configured_path !== '') {
+            $normalized_path = str_replace(['/', '\\'], DIRECTORY_SEPARATOR, $configured_path);
+            $is_absolute = str_starts_with($normalized_path, DIRECTORY_SEPARATOR)
+                || preg_match('/^[A-Za-z]:/', $normalized_path) === 1;
+            $credential_candidates[] = $is_absolute ? $normalized_path : __DIR__ . DIRECTORY_SEPARATOR . $normalized_path;
+            $credential_candidates[] = __DIR__ . '/config/google/' . basename($normalized_path);
+        }
+        $credential_candidates[] = __DIR__ . '/config/google/credentials.json';
+        $credential_candidates = array_merge(
+            $credential_candidates,
+            glob(__DIR__ . '/config/google/client_secret_*.json') ?: []
+        );
+
+        foreach (array_unique($credential_candidates) as $credential_path) {
+            if (!is_file($credential_path)) continue;
+            $credential_file = json_decode((string)@file_get_contents($credential_path), true);
+            $oauth_config = $credential_file['installed'] ?? $credential_file['web'] ?? null;
+            if (!is_array($oauth_config)) continue;
+            $client_id = $client_id ?: ($oauth_config['client_id'] ?? null);
+            $client_secret = $client_secret ?: ($oauth_config['client_secret'] ?? null);
+            if ($client_id && $client_secret) {
+                acp_log_event($order_id, "OAUTH_CLIENT_CONFIG: Loaded client credentials from " . basename($credential_path));
+                break;
+            }
+        }
+    }
     
     if (!$client_id || !$client_secret || !$refresh_token) {
         acp_log_event($order_id, "OAUTH_SKIP: Missing OAuth config in .env or token.json");
@@ -328,21 +364,23 @@ function get_oauth_token() {
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
     curl_setopt($ch, CURLOPT_HTTPHEADER, ['Content-Type: application/x-www-form-urlencoded']);
     curl_setopt($ch, CURLOPT_TIMEOUT, 10);
-    curl_setopt($ch, CURLOPT_CAINFO, __DIR__ . '/cacert.pem');
+    $ca_file = __DIR__ . '/cacert.pem';
+    if (is_file($ca_file)) curl_setopt($ch, CURLOPT_CAINFO, $ca_file);
     
     $response = curl_exec($ch);
     $http_code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
     $curl_error = curl_error($ch);
+    curl_close($ch);
     
     acp_log_event($order_id, "OAUTH_DEBUG: Response HTTP code=$http_code");
     if ($curl_error) {
         acp_log_event($order_id, "OAUTH_DEBUG: Curl error=$curl_error");
     }
     
-    $token_data = json_decode($response, true);
+    $token_data = json_decode((string)$response, true);
     
     if ($http_code !== 200 || !isset($token_data['access_token'])) {
-        acp_log_event($order_id, "OAUTH_FAILED: HTTP $http_code - " . json_encode($token_data ?? []));
+        acp_log_event($order_id, "OAUTH_FAILED: HTTP $http_code - " . ($token_data['error'] ?? 'No access token returned'));
         return null;
     }
     
@@ -359,8 +397,7 @@ function google_api_call($url, $method, $token, $payload = null) {
     // Log request details
     acp_log_event($order_id, "API_DEBUG: URL=$url");
     acp_log_event($order_id, "API_DEBUG: Method=$method");
-    acp_log_event($order_id, "API_DEBUG: Token_prefix=" . substr($token, 0, 20) . "...");
-    acp_log_event($order_id, "API_DEBUG: Token_length=" . strlen($token));
+    acp_log_event($order_id, "API_DEBUG: Bearer token attached (value redacted)");
     
     $ch = curl_init($url);
     $headers = ["Authorization: Bearer $token", "Content-Type: application/json"];
@@ -624,13 +661,23 @@ function process_drive($order_id, $folder_path, $token, $archive_path = null) {
         curl_setopt($ch, CURLOPT_POSTFIELDS, $body);
         curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
         curl_setopt($ch, CURLOPT_TIMEOUT, 30);
-        curl_setopt($ch, CURLOPT_CAINFO, dirname(__DIR__) . '/cacert.pem');
+        $ca_file = __DIR__ . '/cacert.pem';
+        if (is_file($ca_file)) curl_setopt($ch, CURLOPT_CAINFO, $ca_file);
+        curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, true);
+        curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 2);
         
         $resp = curl_exec($ch);
         $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $curl_error = curl_error($ch);
+        $curl_errno = curl_errno($ch);
+        curl_close($ch);
         
-        if ($code !== 200) {
-            acp_log_event($order_id, "DRIVE_FILE_UPLOAD_FAILED: $filename (HTTP $code)");
+        if ($resp === false || $code < 200 || $code >= 300) {
+            $response_data = json_decode((string)$resp, true);
+            $api_error = $response_data['error']['message'] ?? '';
+            $failure = $curl_error ?: ($api_error ?: "HTTP $code");
+            acp_log_event($order_id, "DRIVE_FILE_UPLOAD_FAILED: $filename (HTTP $code, curl_errno=$curl_errno, error=$failure)");
+            throw new Exception("Drive image upload failed for $filename: $failure");
         } else {
             acp_log_event($order_id, "DRIVE_FILE_UPLOADED: $filename");
         }
@@ -638,7 +685,7 @@ function process_drive($order_id, $folder_path, $token, $archive_path = null) {
     
     // Return Google Drive folder URL
     $drive_folder_url = "https://drive.google.com/drive/folders/$order_folder_id";
-    acp_log_event($order_id, "DRIVE_UPLOAD_SUCCESS: Folder created at $drive_folder_url");
+    acp_log_event($order_id, "DRIVE_UPLOAD_SUCCESS: Folder and all images uploaded at $drive_folder_url");
     
     return $drive_folder_url;
 }
@@ -817,23 +864,6 @@ try {
     acp_log_event($order_id, "EMAIL_ENCODED: " . strlen($encoded_msg) . " bytes");
 
     acp_log_event($order_id, "GMAIL_SENDING: Calling Gmail API for $customer_email");
-    acp_log_event($order_id, "GMAIL_DEBUG: Token retrieval details - stored in config/google/token.json");
-    
-    // Detailed token info logging
-    $token_file = __DIR__ . '/config/google/token.json';
-    if (file_exists($token_file)) {
-        $token_data_debug = json_decode(file_get_contents($token_file), true);
-        acp_log_event($order_id, "GMAIL_DEBUG: Token_scopes=" . $token_data_debug['scope']);
-        acp_log_event($order_id, "GMAIL_DEBUG: Token_created=" . $token_data_debug['created']);
-        acp_log_event($order_id, "GMAIL_DEBUG: Token_expires_in=" . $token_data_debug['expires_in']);
-        acp_log_event($order_id, "GMAIL_DEBUG: Token_token_type=" . $token_data_debug['token_type']);
-        $now = time();
-        $expires_at = $token_data_debug['created'] + $token_data_debug['expires_in'];
-        acp_log_event($order_id, "GMAIL_DEBUG: Token_valid_until=" . date("Y-m-d H:i:s", $expires_at) . " (current_time=" . date("Y-m-d H:i:s", $now) . ")");
-        $time_remaining = $expires_at - $now;
-        acp_log_event($order_id, "GMAIL_DEBUG: Token_seconds_remaining=" . $time_remaining);
-    }
-    
     acp_log_event($order_id, "GMAIL_DEBUG: Sending to endpoint: https://gmail.googleapis.com/gmail/v1/users/me/messages/send");
     acp_log_event($order_id, "GMAIL_DEBUG: Payload: raw message with " . strlen($encoded_msg) . " bytes of base64-encoded data");
 
@@ -879,6 +909,17 @@ try {
         if (file_exists($info_file) && !file_exists($archive_path . 'info.txt')) {
             @file_put_contents($archive_path . 'info.txt', file_get_contents($info_file));
             acp_log_event($order_id, "ARCHIVE_INFO_COPIED: info.txt preserved in archive");
+        }
+
+        $sent_marker = $archive_path . 'gmail_sent.json';
+        $sent_record = [
+            'sent_at' => date(DATE_ATOM),
+            'recipient' => $customer_email,
+            'gmail_message_id' => $res['body']['id'] ?? null,
+            'drive_url' => $folder_link,
+        ];
+        if (@file_put_contents($sent_marker, json_encode($sent_record, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES), LOCK_EX) === false) {
+            acp_log_event($order_id, "WARNING: Could not write sent marker at $sent_marker");
         }
         
         acp_log_event($order_id, "GMAIL_SUCCESS: Email sent to $customer_email - moved to archive");

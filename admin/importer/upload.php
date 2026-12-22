@@ -30,6 +30,13 @@ $token=md5('unique_salt' . $timestamp);
 header('Content-type:application/json;charset=utf-8');
 
 try {
+    if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
+
+    $token = preg_replace('/[^a-zA-Z0-9_-]/', '', (string)($_POST['token'] ?? ''));
+    if ($token === '') {
+        throw new RuntimeException('Missing upload token.');
+    }
+
     if (
         !isset($_FILES['file']['error']) ||
         is_array($_FILES['file']['error'])
@@ -48,18 +55,19 @@ try {
         default:
             throw new RuntimeException('Unknown errors.');
     }
-    $timestamp = time();
-    $token=md5('unique_salt' . $timestamp);
-    
-    //$filepath = sprintf('files/%s_%s', uniqid(), $_FILES['file']['name']);
-    
-    $targetFolder = __DIR__ . '/../incoming/' . $_POST['token'];
+    $safeName = basename((string)$_FILES['file']['name']);
+    $safeName = preg_replace('/[^a-zA-Z0-9._-]/', '_', $safeName);
+    if ($safeName === '' || $safeName === '.' || $safeName === '..') {
+        throw new RuntimeException('Invalid file name.');
+    }
+
+    $targetFolder = __DIR__ . '/../incoming/' . $token;
 
     if (!file_exists($targetFolder)) {
 		mkdir($targetFolder, 0777, true);
 	}
     
-    $filepath = $targetFolder . '/' . $_FILES['file']['name'];
+    $filepath = $targetFolder . '/' . $safeName;
     if (!move_uploaded_file(
         $_FILES['file']['tmp_name'],
         $filepath

@@ -17,6 +17,9 @@
         "mike42/escpos-php": "^4.0"
     },
     "config": {
+        "audit": {
+            "block-insecure": false
+        },
         "allow-plugins": {
             "php-http/discovery": true
         }

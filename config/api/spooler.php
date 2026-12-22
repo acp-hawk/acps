@@ -8,13 +8,14 @@ ini_set('display_errors', 0);
 error_reporting(E_ALL);
 header('Content-Type: application/json');
 require_once __DIR__ . '/../../admin/config.php';
+$printVariantHelper = __DIR__ . '/print_variant.php';
+if (file_exists($printVariantHelper)) require_once $printVariantHelper;
 $autoload = __DIR__ . '/../../vendor/autoload.php';
 if (!file_exists($autoload)) {
     echo json_encode(['status' => 'error', 'message' => 'Vendor autoload missing. Run composer install.']);
     exit;
 }
 require_once $autoload;
-try { $dotenv = Dotenv\Dotenv::createImmutable(realpath(__DIR__ . '/../../')); $dotenv->safeLoad(); } catch (Exception $e) {}
 
 // Paths
 $base_dir = realpath(__DIR__ . '/../../');
@@ -72,9 +73,18 @@ function get_valid_token($credPath, $tokenPath) {
     global $base_dir;
     if (!file_exists($tokenPath)) return null;
     $token = json_decode(file_get_contents($tokenPath), true);
+    if (!is_array($token) || !isset($token['created']) || !is_numeric($token['created'])) {
+        error_log('Spooler: Invalid OAuth token file.');
+        return null;
+    }
     if (($token['created'] + ($token['expires_in'] ?? 3600) - 60) < time()) {
         if (!file_exists($credPath)) return null;
-        $creds = json_decode(file_get_contents($credPath), true)['installed'];
+        $credentials = json_decode(file_get_contents($credPath), true);
+        $creds = is_array($credentials) ? ($credentials['installed'] ?? null) : null;
+        if (!is_array($creds) || empty($creds['client_id']) || empty($creds['client_secret'])) {
+            error_log('Spooler: Invalid OAuth credentials file.');
+            return null;
+        }
         $ch = curl_init('https://oauth2.googleapis.com/token');
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
         curl_setopt($ch, CURLOPT_CAINFO, $base_dir . '/cacert.pem');
@@ -92,6 +102,10 @@ function get_valid_token($credPath, $tokenPath) {
         } else {
             return null;
         }
+    }
+    if (empty($token['access_token']) || !is_string($token['access_token'])) {
+        error_log('Spooler: OAuth token file has no access token.');
+        return null;
     }
     return $token['access_token'];
 }
@@ -240,12 +254,24 @@ switch ($action) {
                 // Use sanitized basename when building destination path
                 $dest_name = $file_basename;
 
+                // Darkroom email prints carry the customer's email in EXIF UserComment.
+                // Re-apply it here as a safety net before the file leaves the spool.
+                $is_santa_email_print = (bool)preg_match('/-5x7VSE-\d+\.jpg$/i', $dest_name);
+                if ($is_santa_email_print) {
+                    $email_match = [];
+                    $has_email = preg_match('/([A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,})/i', $content, $email_match);
+                    if (!$has_email || !function_exists('acp_set_user_comment') || !acp_set_user_comment($printer_spool . $file_to_move, $email_match[1])) {
+                        error_log("Spooler Error: Could not set UserComment for Santa email file {$dest_name}; leaving it queued.");
+                        continue;
+                    }
+                }
+
                 if ($is_fire) {
                     if (!$fire_busy) {
                         $dest = rtrim($physical_printer_path_fire, DIRECTORY_SEPARATOR . '/') . DIRECTORY_SEPARATOR . $dest_name;
                         if (@rename($printer_spool . $file_to_move, $dest)) {
                             log_print($print_log_file, $dest_name);
-                            $moved_files[] = ['file' => $dest_name, 'station' => 'Fire'];
+                            $moved_files[] = ['file' => $dest_name, 'station' => 'Fire', 'darkroom_email' => $is_santa_email_print];
                             usleep(500000); // 0.25s delay to guarantee FS/Network write completes
                         }
                     }
@@ -254,7 +280,7 @@ switch ($action) {
                         $dest = rtrim($physical_printer_path, DIRECTORY_SEPARATOR . '/') . DIRECTORY_SEPARATOR . $dest_name;
                         if (@rename($printer_spool . $file_to_move, $dest)) {
                             log_print($print_log_file, $dest_name);
-                            $moved_files[] = ['file' => $dest_name, 'station' => 'Main'];
+                            $moved_files[] = ['file' => $dest_name, 'station' => 'Main', 'darkroom_email' => $is_santa_email_print];
                             usleep(500000); // 0.25s delay to guarantee FS/Network write completes
                         }
                     }
