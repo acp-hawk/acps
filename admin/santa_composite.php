@@ -1,8 +1,4 @@
 <?php
-/**
- * Replace green-screen pixels with a Santa background while preserving
- * foreground pixels. The foreground image is modified in memory only.
- */
 function acp_composite_santa_green_screen($foreground, $background): void {
     $width = imagesx($foreground);
     $height = imagesy($foreground);
@@ -10,8 +6,6 @@ function acp_composite_santa_green_screen($foreground, $background): void {
     $backgroundHeight = imagesy($background);
     if ($width < 1 || $height < 1 || $backgroundWidth < 1 || $backgroundHeight < 1) return;
 
-    // Cover the target canvas without distorting the source PNG, cropping
-    // only the excess center area when the aspect ratios differ.
     $canvasRatio = $width / $height;
     $backgroundRatio = $backgroundWidth / $backgroundHeight;
     if ($backgroundRatio > $canvasRatio) {
@@ -47,9 +41,6 @@ function acp_composite_santa_green_screen($foreground, $background): void {
             $green = ($sourceColor >> 8) & 0xFF;
             $blue = $sourceColor & 0xFF;
             $dominance = $green - max($red, $blue);
-
-            // Feather the green key so anti-aliased edges blend with the
-            // background while red/neutral costume and face pixels remain.
             if ($green < 55 || $dominance < 14 || $green < $red * 1.10 || $green < $blue * 1.08) continue;
             $blend = min(1.0, max(0.0, ($dominance - 10) / 42));
             if ($blend <= 0) continue;
@@ -58,7 +49,6 @@ function acp_composite_santa_green_screen($foreground, $background): void {
             $backgroundRed = ($backgroundColor >> 16) & 0xFF;
             $backgroundGreen = ($backgroundColor >> 8) & 0xFF;
             $backgroundBlue = $backgroundColor & 0xFF;
-
             $outRed = (int)round($red * (1 - $blend) + $backgroundRed * $blend);
             $outGreen = (int)round($green * (1 - $blend) + $backgroundGreen * $blend);
             $outBlue = (int)round($blue * (1 - $blend) + $backgroundBlue * $blend);

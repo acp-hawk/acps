@@ -2,8 +2,8 @@
 setlocal
 cd /d "C:\UniServerZ\www\face-worker"
 
-rem where.exe node resolves to Node v24.18.0 at this explicit path on this station.
-set "NODE_EXE=C:\Program Files\nodejs\node.exe"
+set "NODE_EXE=%LOCALAPPDATA%\Programs\node-v24.18.0\node-v24.18.0-win-x64\node.exe"
+if not exist "%NODE_EXE%" set "NODE_EXE=C:\Program Files\nodejs\node.exe"
 if not exist "%NODE_EXE%" (
 	echo Node.js 24 executable not found at "%NODE_EXE%".
 	exit /b 1

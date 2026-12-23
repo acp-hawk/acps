@@ -234,12 +234,26 @@ switch ($action) {
                         $receipt_to_copy = $receipt_file_yesterday;
                     }
             
+                    $recovered = false;
+                    $recovery_error = 'no non-empty receipt source was found';
                     if ($receipt_to_copy) {
-                        @copy($receipt_to_copy, $txt_file);
+                        clearstatcache(true, $receipt_to_copy);
+                        if (is_file($receipt_to_copy) && filesize($receipt_to_copy) > 0) {
+                            if (@copy($receipt_to_copy, $txt_file)) {
+                                clearstatcache(true, $txt_file);
+                                $recovered = is_file($txt_file) && filesize($txt_file) > 0;
+                                if (!$recovered) $recovery_error = 'receipt copy was empty';
+                            } else {
+                                $recovery_error = 'receipt copy failed';
+                            }
+                        }
                     }
-                    
-                    // CRITICAL: Even if we attempted recovery, we wait for the next tick to process.
-                    error_log("Spooler Warning: TXT for Order {$order_id} was missing/empty. {$receipt_file_today} Attempted recovery. Will re-process on next tick.");
+
+                    if ($recovered) {
+                        error_log("Spooler: Recovered TXT for Order {$order_id}; deferring processing until the next tick.");
+                    } else {
+                        error_log("Spooler Warning: TXT for Order {$order_id} is missing/empty; $recovery_error. Leaving queued for retry.");
+                    }
                     continue; 
                 }
 

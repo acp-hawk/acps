@@ -26,6 +26,7 @@ if (!isset($_SESSION['user_role'])) {
 session_write_close();
 
 require_once("config.php");
+$santaModeEnabled = acps_env_bool('ENABLE_SANTA_MODE', false);
 
 // --- Pending Cash Orders Scan (today only) --------------------------
 $pendingCashOrders = [];
@@ -779,40 +780,15 @@ $token = md5('unique_salt' . $timestamp);
       cursor: pointer;
     }
     #gub-dismiss { display: none; width: 30px; font-size: 18px; }
-
-    #santa-watch-row {
-      display: flex;
-      justify-content: flex-end;
-      width: 100%;
-      min-height: 24px;
-      margin: 0 0 5px;
-    }
-
-    #santa-watch-status {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 3px 9px;
-      border: 1px solid #444;
-      border-radius: 12px;
-      background: #141414;
-      color: #aaa;
-      font-size: 10px;
-      font-weight: 600;
-      line-height: 1.3;
-    }
-
-    #santa-watch-dot {
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      background: #777;
-      flex: 0 0 7px;
-    }
-
+    <?php if ($santaModeEnabled): ?>
+    #santa-watch-row { display: flex; justify-content: flex-end; width: 100%; min-height: 24px; margin: 0 0 5px; }
+    #santa-watch-status { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border: 1px solid #444; border-radius: 12px; background: #141414; color: #aaa; font-size: 10px; font-weight: 600; line-height: 1.3; }
+    #santa-watch-dot { width: 7px; height: 7px; border-radius: 50%; background: #777; flex: 0 0 7px; }
     #santa-watch-status.is-active { color: #d7ffe5; border-color: #1b6b3a; }
     #santa-watch-status.is-active #santa-watch-dot { background: #00e676; box-shadow: 0 0 6px rgba(0,230,118,.7); }
     #santa-watch-status.is-offline #santa-watch-dot { background: #d49b24; }
+    <?php endif; ?>
+
   </style>
 
 </head>
@@ -861,13 +837,14 @@ $token = md5('unique_salt' . $timestamp);
         <button type="button" id="gub-switch-tab">Go to Orders</button>
         <button type="button" id="gub-dismiss" title="Dismiss">&times;</button>
       </div>
-
+      <?php if ($santaModeEnabled): ?>
       <div id="santa-watch-row">
         <span id="santa-watch-status" class="is-offline" role="status" aria-live="polite">
           <span id="santa-watch-dot"></span>
           <span id="santa-watch-label">Santa Auto-Watch: Checking…</span>
         </span>
       </div>
+      <?php endif; ?>
 
       <!-- Tab Navigation -->
       <ul class="nav nav-tabs" id="adminTabNav" role="tablist">

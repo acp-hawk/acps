@@ -16,8 +16,7 @@ require_once __DIR__ . '/../config/env.php';
 // ------------------------------------------------------------------- //
 //*********************************************************************//
 
-require_once "config.php";
-require_once __DIR__ . '/santa_composite.php';
+require_once __DIR__ . '/config.php';
 
 ini_set('memory_limit', '-1');
 set_time_limit(0);
@@ -37,7 +36,7 @@ $date_path = date('Y/m/d');
 $thiscount = 0;
 
 $photostock_base = getenv('PHOTOSTOCK_BASE_DIR') ?: __DIR__ . "/../photostock";
-$photostock = $photostock_base . "/" . date('Y') . " " . getenv('PHOTOSTOCK_SLUG')  . "/" . date('F') . " " . date('Y') . "/" . date('F d, Y');
+$photostock = $photostock_base . "/" . date('Y') . " " . (getenv('PHOTOSTOCK_SLUG') ?: '') . "/" . date('F') . " " . date('Y') . "/" . date('F d, Y');
 
 // Load categories
 $cat_raw = @file_get_contents(__DIR__ . '/categories.txt');
@@ -47,6 +46,9 @@ if ($cat_raw === false) {
     exit;
 }
 $cat = unserialize($cat_raw);
+$locationSlug = (string)acps_env('LOCATION_SLUG', 'hawksnest');
+$santaModeEnabled = acps_env_bool('ENABLE_SANTA_MODE', false);
+if ($santaModeEnabled) require_once __DIR__ . '/santa_composite.php';
 
 function acp_atomic_json($path, array $data): bool {
     $json = json_encode($data, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
@@ -57,6 +59,13 @@ function acp_atomic_json($path, array $data): bool {
         return false;
     }
     return true;
+}
+
+function acp_update_import_progress(string $token, array $updates): void {
+    $progressPath = __DIR__ . '/incoming/progress_' . $token . '.json';
+    $progress = is_file($progressPath) ? json_decode((string)file_get_contents($progressPath), true) : [];
+    $progress = is_array($progress) ? $progress : [];
+    acp_atomic_json($progressPath, array_merge($progress, $updates, ['timestamp' => date('Y-m-d H:i:s')]));
 }
 
 function acp_remove_directory($path): void {
@@ -101,7 +110,9 @@ function claimNextPhotoNumber(string $countFile, string $importType): int {
 }
 
 function acp_enqueue_face_job(array $job): void {
-    $queueDir = __DIR__ . '/../photos/face_queue';
+    if (!acps_env_bool('ENABLE_FACE_RECOGNITION', true)) return;
+    $photosBase = getenv('PHOTOS_BASE_DIR') ?: __DIR__ . '/../photos';
+    $queueDir = rtrim($photosBase, '/\\') . '/face_queue';
     @mkdir($queueDir, 0777, true);
     $docKey = $job['doc_key'];
     acp_atomic_json($queueDir . '/' . preg_replace('/[^a-zA-Z0-9_-]/', '_', $docKey) . '.json', $job);
@@ -145,6 +156,17 @@ function acp_write_santa_photostock_composite(string $sourcePath, string $backgr
 if (php_sapi_name() === 'cli') {
     if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
     $token = preg_replace('/[^a-zA-Z0-9_-]/', '', (string)($argv[1] ?? ''));
+    $batchLog = __DIR__ . '/logs/import_' . $token . '.log';
+    ini_set('log_errors', '1');
+    ini_set('error_log', $batchLog);
+    error_log('Import batch started: ' . $token);
+    register_shutdown_function(static function () use ($token): void {
+        $error = error_get_last();
+        if (!$error || !in_array($error['type'], [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR], true)) return;
+        $message = $error['message'] . ' in ' . $error['file'] . ':' . $error['line'];
+        error_log('Import batch failed: ' . $message);
+        acp_update_import_progress($token, ['status' => 'failed', 'error' => $message]);
+    });
     $paramsPath = __DIR__ . '/incoming/params_' . $token . '.json';
     $params = is_file($paramsPath) ? json_decode(file_get_contents($paramsPath), true) : [];
     $params = is_array($params) ? $params : [];
@@ -154,10 +176,12 @@ if (php_sapi_name() === 'cli') {
     $rangeLabel = timeToRange($importTime);
     $catName = $cat[$importType] ?? 'Unknown';
     $importDateTime = DateTime::createFromFormat('Y-m-d H:i:s', date('Y-m-d') . ' ' . $importTime);
-    if ($token === '' || $importType === '' || !$importDateTime || $rangeLabel === 'Invalid time format') {
+    if ($token === '' || $importType === '' || !$importDateTime || $rangeLabel === 'Invalid time format'
+        || ($importSource === 'santa_hotfolder' && !$santaModeEnabled)) {
         error_log('Invalid CLI import parameters for batch ' . $token);
         exit(1);
     }
+    acp_update_import_progress($token, ['status' => 'processing', 'error' => null]);
 } else {
     if (session_status() === PHP_SESSION_ACTIVE) session_write_close();
     $token = preg_replace('/[^a-zA-Z0-9_-]/', '', (string)($_POST['token'] ?? ''));
@@ -182,20 +206,24 @@ if (php_sapi_name() === 'cli') {
 
     $params = ['token' => $token, 'custom_target' => $importType, 'selTime' => $importTime, 'source' => $importSource];
     acp_atomic_json(__DIR__ . '/incoming/params_' . $token . '.json', $params);
-    acp_atomic_json(__DIR__ . '/incoming/progress_' . $token . '.json', ['processed' => 0, 'total' => count($images), 'percent' => 0, 'timestamp' => date('Y-m-d H:i:s')]);
-    if ($importSource !== 'santa_hotfolder') {
-        acp_atomic_json(__DIR__ . '/progress.json', ['processed' => 0, 'total' => count($images), 'percent' => 0, 'timestamp' => date('Y-m-d H:i:s')]);
-    }
+    acp_atomic_json(__DIR__ . '/incoming/progress_' . $token . '.json', ['processed' => 0, 'total' => count($images), 'percent' => 0, 'status' => 'starting', 'error' => null, 'timestamp' => date('Y-m-d H:i:s')]);
+    acp_atomic_json(__DIR__ . '/progress.json', ['processed' => 0, 'total' => count($images), 'percent' => 0, 'timestamp' => date('Y-m-d H:i:s')]);
 
     $phpCli = 'C:\\UniServerZ\\core\\php83\\php.exe';
     if (!file_exists($phpCli)) $phpCli = 'php';
     $script = str_replace('/', '\\', __DIR__ . '\admin_import_proc.php');
-    $command = 'start /B "ACPSImport" "' . $phpCli . '" -d register_argc_argv=1 "' . $script . '" ' . escapeshellarg($token) . ' > NUL 2>&1';
+    $batchLog = __DIR__ . '/logs/import_' . $token . '.log';
+    $command = 'start /B "ACPSImport" "' . $phpCli . '" -d register_argc_argv=1 "' . $script . '" ' . escapeshellarg($token) . ' >> "' . $batchLog . '" 2>&1';
 
     if (strtoupper(substr(PHP_OS, 0, 3)) === 'WIN') {
-        pclose(popen($command, 'r'));
+        $launcher = popen($command, 'r');
+        if (!is_resource($launcher) || pclose($launcher) !== 0) {
+            acp_update_import_progress($token, ['status' => 'failed', 'error' => 'Unable to launch the PHP import worker.']);
+            echo json_encode(['success' => false, 'message' => 'Unable to launch the PHP import worker.']);
+            exit;
+        }
     } else {
-        exec(escapeshellarg($phpCli) . ' -d register_argc_argv=1 ' . escapeshellarg(__DIR__ . '/admin_import_proc.php') . ' ' . escapeshellarg($token) . ' > /dev/null 2>&1 &');
+        exec(escapeshellarg($phpCli) . ' -d register_argc_argv=1 ' . escapeshellarg(__DIR__ . '/admin_import_proc.php') . ' ' . escapeshellarg($token) . ' >> ' . escapeshellarg($batchLog) . ' 2>&1 &');
     }
 
     echo json_encode(['success' => true, 'token' => $token, 'message' => "Processing started for $catName (" . $importDateTime->format('Y-m-d h:iA') . ')']);
@@ -236,11 +264,9 @@ if (empty($images)) {
 }
 
 // Reset progress.json
-$initialProgress = ['processed' => 0, 'total' => count($images), 'percent' => 0, 'timestamp' => date('Y-m-d H:i:s')];
+$initialProgress = ['processed' => 0, 'total' => count($images), 'percent' => 0, 'status' => 'processing', 'error' => null, 'timestamp' => date('Y-m-d H:i:s')];
 acp_atomic_json(__DIR__ . '/incoming/progress_' . $token . '.json', $initialProgress);
-if ($importSource !== 'santa_hotfolder') {
-    acp_atomic_json(__DIR__ . '/progress.json', $initialProgress);
-}
+acp_atomic_json(__DIR__ . '/progress.json', $initialProgress);
 
 if (!file_exists("$dir_base/$date_path")) {
     mkdir("$dir_base/$date_path/raw", 0777, true);
@@ -291,16 +317,14 @@ $totalFiles = count($images);
 $processed = 0;
 
 acp_atomic_json($progressFile, ['processed' => 0, 'total' => $totalFiles, 'percent' => 0, 'timestamp' => date('Y-m-d H:i:s')]);
-if ($importSource !== 'santa_hotfolder') {
-    acp_atomic_json(__DIR__ . '/progress.json', ['processed' => 0, 'total' => $totalFiles, 'percent' => 0, 'timestamp' => date('Y-m-d H:i:s')]);
-}
+acp_atomic_json(__DIR__ . '/progress.json', ['processed' => 0, 'total' => $totalFiles, 'percent' => 0, 'timestamp' => date('Y-m-d H:i:s')]);
 
 $landscapeLogoPath = __DIR__ . '/../public/assets/images/alley_logo_watermark.png';
 $portraitLogoPath = __DIR__ . '/../public/assets/images/alley_logo_watermark_P.png';
 $landscapeStamp = is_file($landscapeLogoPath) ? @imagecreatefrompng($landscapeLogoPath) : false;
 $portraitStamp = is_file($portraitLogoPath) ? @imagecreatefrompng($portraitLogoPath) : false;
 
-// Process imagesd
+// Process images
 // Function for stroking text
 function imagettfstroketext(&$image, $size, $angle, $x, $y, &$textcolor, &$strokecolor, $fontfile, $text, $px)
 {
@@ -313,13 +337,14 @@ function imagettfstroketext(&$image, $size, $angle, $x, $y, &$textcolor, &$strok
 }
 
 $santaBackground = false;
-if ($importType === '005') {
-    $santaBackgroundPath = realpath(__DIR__ . '/../photos/santa_bg.png');
+$santaBackgroundPath = null;
+if ($santaModeEnabled && $importType === '005') {
+    $santaBackgroundPath = realpath($dir_base . '/santa_bg.png');
     if ($santaBackgroundPath && is_file($santaBackgroundPath)) {
         $santaBackground = @imagecreatefrompng($santaBackgroundPath);
     }
     if (!$santaBackground) {
-        error_log('Santa numbered preview background unavailable at ' . __DIR__ . '/../photos/santa_bg.png');
+        error_log('Santa numbered preview background unavailable at ' . $dir_base . '/santa_bg.png');
     }
 }
 
@@ -370,7 +395,7 @@ foreach ($images as $image) {
             // Create resized images with numbering on smaller images
             $width = imagesx($im);
             $height = imagesy($im);
-            $font_path = '../public/assets/fonts/rockeb.ttf';
+            $font_path = __DIR__ . '/../public/assets/fonts/rockeb.ttf';
             $text = $count;
 
             if ($width >= $height) {
@@ -389,10 +414,7 @@ foreach ($images as $image) {
                 imagettfstroketext($virtualImage, 60, 0, (600 / 2) - (strlen($text) * 18), 900 - 30, $font_color, $stroke_color, $font_path, $text, 3);
             }
 
-            // Santa chroma-key is deliberately applied only to the numbered,
-            // copyrighted preview. The raw and photostock/web images remain
-            // the original green-screen capture for Darkroom processing.
-            if ($importType === '005' && $santaBackground) {
+            if ($santaModeEnabled && $importType === '005' && $santaBackground) {
                 acp_composite_santa_green_screen($virtualImage, $santaBackground);
             }
 
@@ -402,8 +424,6 @@ foreach ($images as $image) {
                 imagecopy($virtualImage, $stamp, imagesx($virtualImage) - imagesx($stamp), imagesy($virtualImage) - imagesy($stamp), 0, 0, imagesx($stamp), imagesy($stamp));
             }
 
-            // Save the numbered copyrighted preview after its Santa background
-            // composite; the high-resolution raw and fire2 files stay green-screen.
             if (!imagejpeg($virtualImage, $numberedPath, 55)) {
                 error_log("Failed to save numbered image: $numberedPath");
             } // Smaller image with numbering
@@ -423,12 +443,10 @@ foreach ($images as $image) {
                 }
             }
 
-            // PhotoStock is also a high-resolution copyrighted delivery image.
-            // Composite a separate in-memory copy, leaving raw/fire2 green-screen.
-            if ($importType === '005' && $santaBackground) {
+            if ($santaModeEnabled && $importType === '005' && $santaBackground) {
                 $webCompositeSaved = acp_write_santa_photostock_composite($rawPath, $santaBackgroundPath, $webPath);
                 if (!$webCompositeSaved) {
-                    error_log('Sharp Santa PhotoStock composite unavailable; using GD fallback for ' . $webPath);
+                    error_log('Santa PhotoStock composite unavailable; using GD fallback for ' . $webPath);
                     $webImage = imagecreatetruecolor($width, $height);
                     imagecopy($webImage, $im, 0, 0, 0, 0, $width, $height);
                     acp_composite_santa_green_screen($webImage, $santaBackground);
@@ -486,12 +504,12 @@ foreach ($images as $image) {
                 'processed' => $processed,
                 'total' => $totalFiles,
                 'percent' => round(($processed / $totalFiles) * 100, 2),
+                'status' => 'processing',
+                'error' => null,
                 'timestamp' => date('Y-m-d H:i:s')
             ];
             acp_atomic_json($progressFile, $progressData);
-            if ($importSource !== 'santa_hotfolder') {
-                acp_atomic_json(__DIR__ . '/progress.json', $progressData);
-            }
+            acp_atomic_json(__DIR__ . '/progress.json', $progressData);
         }
     }
 }
@@ -499,14 +517,11 @@ foreach ($images as $image) {
 if ($landscapeStamp) imagedestroy($landscapeStamp);
 if ($portraitStamp) imagedestroy($portraitStamp);
 if ($santaBackground) imagedestroy($santaBackground);
-
 $endtime = time();
 
-$finalProgress = ['processed' => $processed, 'total' => $totalFiles, 'percent' => 100, 'timestamp' => date('Y-m-d H:i:s')];
+$finalProgress = ['processed' => $processed, 'total' => $totalFiles, 'percent' => 100, 'status' => 'complete', 'error' => null, 'timestamp' => date('Y-m-d H:i:s')];
 acp_atomic_json($progressFile, $finalProgress);
-if ($importSource !== 'santa_hotfolder') {
-    acp_atomic_json(__DIR__ . '/progress.json', $finalProgress);
-}
+acp_atomic_json(__DIR__ . '/progress.json', $finalProgress);
 
 // Clean up only this batch.
 acp_remove_directory($dir_incoming);
