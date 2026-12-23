@@ -187,7 +187,7 @@ if($pageCount>>1) {
 	if ($endPage - $startPage + 1 < $maxVisible) {
 		$startPage = max(1, $endPage - $maxVisible + 1);
 	}
-	$baseURL = "gallery.php?t=$displayTime&s=$thisPageSize&g=$displayGroup&opt_f=$fontSize&opt_r=$refreshTime&opt_z=$zoomLevel&opt_l=$zoomLevelL&opt_p=$zoomLevelP&opt_c=$photoCount&opt_d=$cellDivide";
+	$baseURL = "gallery.php?t=$displayTime&s=$photoCount&g=$displayGroup&opt_f=$fontSize&opt_r=$refreshTime&opt_z=$zoomLevel&opt_l=$zoomLevelL&opt_p=$zoomLevelP&opt_c=$photoCount&opt_d=$cellDivide";
 ?>
 </p>
 <div class="gallery-pagination">

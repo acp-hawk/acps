@@ -87,19 +87,6 @@ $info_file = null;
 
 // Try today's date
 $date_path = date("Y/m/d");
-$sent_marker_candidates = [
-    $base_dir . "/photos/$date_path/emails/$order_id/gmail_sent.json",
-    $base_dir . "/photos/" . date("Y/m/d", strtotime('-1 day')) . "/emails/$order_id/gmail_sent.json",
-];
-if (!$force_retry) {
-    foreach ($sent_marker_candidates as $sent_marker) {
-        if (file_exists($sent_marker)) {
-            acp_log_event($order_id, "GMAILER_SKIP_ALREADY_SENT: marker found at $sent_marker");
-            echo "INFO: Order $order_id was already sent; pass --retry to send it again.\n";
-            exit(0);
-        }
-    }
-}
 $candidate_path = $base_dir . "/photos/$date_path/spool/mailer/$order_id/";
 $candidate_info = $candidate_path . "info.txt";
 if (file_exists($candidate_info)) {
@@ -134,6 +121,28 @@ if (!$spool_path) {
             acp_log_event($order_id, "PATH_FALLBACK_YESTERDAY: Using legacy cash_email path from yesterday");
         } else {
             acp_log_event($order_id, "PATH_FALLBACK: Using legacy cash_email path");
+        }
+    }
+}
+
+// Only let a marker for the resolved order date block this send. A fresh
+// spool for today must not be suppressed by yesterday's reused test order ID.
+$sent_marker_dates = [$date_path];
+if (!$info_file || !file_exists($info_file)) {
+    $yesterday = date("Y/m/d", strtotime('-1 day'));
+    if ($yesterday !== $date_path) {
+        // Preserve the legacy duplicate-send guard when no dated order folder
+        // could be resolved yet.
+        $sent_marker_dates[] = $yesterday;
+    }
+}
+if (!$force_retry) {
+    foreach ($sent_marker_dates as $sent_marker_date) {
+        $sent_marker = $base_dir . "/photos/$sent_marker_date/emails/$order_id/gmail_sent.json";
+        if (file_exists($sent_marker)) {
+            acp_log_event($order_id, "GMAILER_SKIP_ALREADY_SENT: marker found at $sent_marker");
+            echo "INFO: Order $order_id was already sent; pass --retry to send it again.\n";
+            exit(0);
         }
     }
 }

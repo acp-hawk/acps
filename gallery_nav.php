@@ -239,34 +239,35 @@ $j4=0;
 $j5=0;
 $j6=0;
 
+$strSelectTime = '';
 foreach($images as $image) {
 	$filedate=date("H:i:s",filemtime($image));
 
-	if (strtotime($filedate) >= strtotime("08:00:00") && strtotime($filedate) <= strtotime($i."09:59:59")) {
+	if (strtotime($filedate) >= strtotime("08:00:00") && strtotime($filedate) <= strtotime("09:59:59")) {
 		$j++;
 		$j0++;
 	};
-	if (strtotime($filedate) >= strtotime("10:00:00") && strtotime($filedate) <= strtotime($i."11:59:59")) {
+	if (strtotime($filedate) >= strtotime("10:00:00") && strtotime($filedate) <= strtotime("11:59:59")) {
 		$j++;
 		$j1++;
 	};
-	if (strtotime($filedate) >= strtotime("12:00:00") && strtotime($filedate) <= strtotime($i."13:59:59")) {
+	if (strtotime($filedate) >= strtotime("12:00:00") && strtotime($filedate) <= strtotime("13:59:59")) {
 		$j++;
 		$j2++;
 	};
-	if (strtotime($filedate) >= strtotime("14:00:00") && strtotime($filedate) <= strtotime($i."15:59:59")) {
+	if (strtotime($filedate) >= strtotime("14:00:00") && strtotime($filedate) <= strtotime("15:59:59")) {
 		$j++;
 		$j3++;
 	};
-	if (strtotime($filedate) >= strtotime("16:00:00") && strtotime($filedate) <= strtotime($i."17:59:59")) {
+	if (strtotime($filedate) >= strtotime("16:00:00") && strtotime($filedate) <= strtotime("17:59:59")) {
 		$j++;
 		$j4++;
 	};
-	if (strtotime($filedate) >= strtotime("18:00:00") && strtotime($filedate) <= strtotime($i."19:59:59")) {
+	if (strtotime($filedate) >= strtotime("18:00:00") && strtotime($filedate) <= strtotime("19:59:59")) {
 		$j++;
 		$j5++;
 	};
-	if (strtotime($filedate) >= strtotime("20:00:00") && strtotime($filedate) <= strtotime($i."21:59:59")) {
+	if (strtotime($filedate) >= strtotime("20:00:00") && strtotime($filedate) <= strtotime("21:59:59")) {
 		$j++;
 		$j6++;
 	};			
