@@ -4,10 +4,11 @@
   "private": true,
   "main": "worker.js",
   "scripts": {
-    "start": "node worker.js"
+    "start": "node worker.js",
+    "check": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\\check-face-worker.ps1"
   },
   "engines": {
-    "node": ">=12"
+    "node": ">=22.12"
   },
   "dependencies": {
     "@vladmandic/face-api": "^1.7.15",

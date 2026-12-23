@@ -17,3 +17,4 @@ These instructions apply to `face-worker/`; also follow the root [AGENTS.md](../
 - If another process owns the port, identify it before stopping anything. Do not terminate an unknown or supervisor-managed process.
 - `/stats` is a read-only status check. `/wake` and `/enqueue` trigger queue work and are not health-check requests.
 - The worker loads root `.env` and then `.env.local`; the latter overrides existing values for this process.
+- Run `npm run check` from `face-worker` to verify the configured Node runtime and native modules, package lock, login startup entry, live health endpoints, and the current date's database. It is read-only and exits nonzero when a check fails.
