@@ -5,7 +5,8 @@
   "main": "worker.js",
   "scripts": {
     "start": "node worker.js",
-    "check": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\\check-face-worker.ps1"
+    "check": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\\check-face-worker.ps1",
+    "setup-startup": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\\setup-face-worker-startup.ps1"
   },
   "engines": {
     "node": ">=22.12"

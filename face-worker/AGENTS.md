@@ -18,3 +18,4 @@ These instructions apply to `face-worker/`; also follow the root [AGENTS.md](../
 - `/stats` is a read-only status check. `/wake` and `/enqueue` trigger queue work and are not health-check requests.
 - The worker loads root `.env` and then `.env.local`; the latter overrides existing values for this process.
 - Run `npm run check` from `face-worker` to verify the configured Node runtime and native modules, package lock, login startup entry, live health endpoints, and the current date's database. It is read-only and exits nonzero when a check fails.
+- Run `npm run setup-startup` from `face-worker` once per Windows user/location to register the current user's login startup entry and launch the worker if it is not already running. It requires no administrator rights and does not start a duplicate worker process.

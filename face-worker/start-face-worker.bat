@@ -1,7 +1,7 @@
 @echo off
 setlocal
-cd /d "C:\UniServerZ\www\face-worker"
-set "LOG_FILE=C:\UniServerZ\www\face-worker\face-worker.log"
+cd /d "%~dp0"
+set "LOG_FILE=%~dp0face-worker.log"
 
 set "NODE_EXE=%LOCALAPPDATA%\Programs\node-v24.18.0\node-v24.18.0-win-x64\node.exe"
 if not exist "%NODE_EXE%" set "NODE_EXE=C:\Program Files\nodejs\node.exe"
