@@ -1,19 +1,4 @@
 @echo off
 setlocal
-cd /d "%~dp0"
-set "LOG_FILE=%~dp0face-worker.log"
-
-set "NODE_EXE=%LOCALAPPDATA%\Programs\node-v24.18.0\node-v24.18.0-win-x64\node.exe"
-if not exist "%NODE_EXE%" set "NODE_EXE=C:\Program Files\nodejs\node.exe"
-if not exist "%NODE_EXE%" (
-	echo [%date% %time%] No supported Node.js executable found. >> "%LOG_FILE%"
-	exit /b 1
-)
-
-"%NODE_EXE%" --version >> "%LOG_FILE%" 2>&1
-:loop
-"%NODE_EXE%" worker.js >> "%LOG_FILE%" 2>&1
-set EXITCODE=%ERRORLEVEL%
-echo [%date% %time%] Face worker exited with code %EXITCODE%. Restarting in 5 seconds... >> "%LOG_FILE%"
-timeout /t 5 /nobreak >nul
-goto loop
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0run-face-worker-supervisor.ps1"
+exit /b %ERRORLEVEL%

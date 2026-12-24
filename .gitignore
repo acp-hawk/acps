@@ -96,6 +96,7 @@ outputs/
 *.bak
 *.tmp
 **/token.json
+.face-worker-supervisor.lock
 config/token.json
 cacert.pem
 cacert.pem

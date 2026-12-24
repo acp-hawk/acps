@@ -138,16 +138,20 @@ try {
 }
 $launcherPath = Join-Path $workerDir 'start-hidden.vbs'
 $batchPath = Join-Path $workerDir 'start-face-worker.bat'
+$supervisorPath = Join-Path $workerDir 'run-face-worker-supervisor.ps1'
 $launcherCallsBatch = (Test-Path $launcherPath) -and
     (Get-Content -Raw $launcherPath) -match 'start-face-worker\.bat' -and
     (Test-Path $batchPath)
+$batchCallsSupervisor = (Test-Path $supervisorPath) -and
+    (Get-Content -Raw $batchPath) -match 'run-face-worker-supervisor\.ps1'
 $startupIsConfigured = $startupEntry -and
     $startupEntry.IndexOf('start-hidden.vbs', [StringComparison]::OrdinalIgnoreCase) -ge 0 -and
-    $launcherCallsBatch
+    $launcherCallsBatch -and
+    $batchCallsSupervisor
 $startupDetails = if ($startupIsConfigured) {
-    "$startupEntry -> start-hidden.vbs -> start-face-worker.bat"
+    "$startupEntry -> start-hidden.vbs -> start-face-worker.bat -> run-face-worker-supervisor.ps1"
 } else {
-    'Login Run entry or the hidden-VBS-to-batch launcher chain is missing.'
+    'Login Run entry or the single-instance supervisor launcher chain is missing.'
 }
 Write-Check 'Login startup' ([bool]$startupIsConfigured) $startupDetails
 

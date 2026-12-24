@@ -967,6 +967,14 @@ const server = http.createServer(async (req, res) => {
     backfillExistingRawImages();
     ingestQueueFiles();
     updateStatus();
+    server.on('error', error => {
+      if (error.code === 'EADDRINUSE') {
+        console.error(`Face worker port ${FACE_WORKER_PORT} is already in use; stopping duplicate worker.`);
+        process.exit(98);
+      }
+      console.error(`Face worker server failed: ${error.message}`);
+      process.exit(1);
+    });
     server.listen(FACE_WORKER_PORT, FACE_WORKER_BIND, () => {
       console.log(`ACPS face worker listening at ${FACE_WORKER_BIND}:${FACE_WORKER_PORT} (backend=${activeBackend})`);
       if (SANTA_ENABLED) startSantaHotFolderWatcher();
