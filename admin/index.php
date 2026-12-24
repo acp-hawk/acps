@@ -857,6 +857,10 @@ $token = md5('unique_salt' . $timestamp);
             aria-selected="true">Uploader</a>
         </li>
         <li class="nav-item">
+          <a class="nav-link" id="face-queue-tab" data-toggle="tab" href="#face-queue" role="tab" aria-controls="face-queue"
+            aria-selected="false">Face Queue</a>
+        </li>
+        <li class="nav-item">
           <a class="nav-link" id="settings-tab" data-toggle="tab" href="#settings" role="tab" aria-controls="settings"
             aria-selected="false">Settings</a>
         </li>
@@ -961,6 +965,10 @@ $token = md5('unique_salt' . $timestamp);
               </div>
             </div>
           </div>
+        </div>
+
+        <div class="tab-pane fade" id="face-queue" role="tabpanel" aria-labelledby="face-queue-tab">
+          <iframe src="/admin/face_queue.php" class="admin-iframe" title="Face processing queue monitor"></iframe>
         </div>
 
         <div class="tab-pane fade" id="settings" role="tabpanel" aria-labelledby="settings-tab">

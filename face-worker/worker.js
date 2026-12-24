@@ -46,6 +46,7 @@ const MODEL_DIR = path.join(__dirname, 'node_modules', '@vladmandic', 'face-api'
 const MIN_FACE_WIDTH = 48;
 const MIN_FACE_HEIGHT = 48;
 const MIN_FACE_FALLBACK = 32;
+const STALE_PROCESSING_MS = 10 * 60 * 1000;
 const TODAY = () => new Date().toISOString().slice(0, 10);
 const DATE_PATH = () => {
   const d = new Date();
@@ -79,6 +80,7 @@ let santaWatchStats = SANTA_ENABLED ? readSantaStats() : null;
 let activeBackend = 'cpu';
 let workerOnline = true;
 let processing = false;
+let processingJob = null;
 let sqlite = null;
 let sqliteDatePath = '';
 
@@ -210,6 +212,11 @@ function getStatusCounts() {
     done_today: 0,
     failed_today: 0,
     detected_today: 0,
+    queue_controls: true,
+    processing_job: null,
+    oldest_queued: null,
+    recent_failed: [],
+    stale_processing_after_seconds: Math.floor(STALE_PROCESSING_MS / 1000),
     updated_at: now()
   };
   if (SANTA_ENABLED) {
@@ -221,13 +228,42 @@ function getStatusCounts() {
       last_import_at: santaWatchStats.last_import_at || null
     };
   }
-  try {
-    counts.queued = sqlite.prepare("SELECT COUNT(*) AS c FROM images WHERE date_path=? AND status='queued'").get(datePath).c;
-    counts.processing = sqlite.prepare("SELECT COUNT(*) AS c FROM images WHERE date_path=? AND status='processing'").get(datePath).c;
-    counts.done_today = sqlite.prepare("SELECT COUNT(*) AS c FROM images WHERE date_path=? AND status IN ('ok','zero')").get(datePath).c;
-    counts.failed_today = sqlite.prepare("SELECT COUNT(*) AS c FROM images WHERE date_path=? AND status='failed'").get(datePath).c;
-    counts.detected_today = sqlite.prepare("SELECT COALESCE(SUM(face_count),0) AS c FROM images WHERE date_path=?").get(datePath).c;
-  } catch (_) {}
+  counts.queued = sqlite.prepare("SELECT COUNT(*) AS c FROM images WHERE date_path=? AND status='queued'").get(datePath).c;
+  counts.processing = sqlite.prepare("SELECT COUNT(*) AS c FROM images WHERE date_path=? AND status='processing'").get(datePath).c;
+  counts.done_today = sqlite.prepare("SELECT COUNT(*) AS c FROM images WHERE date_path=? AND status IN ('ok','zero')").get(datePath).c;
+  counts.failed_today = sqlite.prepare("SELECT COUNT(*) AS c FROM images WHERE date_path=? AND status='failed'").get(datePath).c;
+  counts.detected_today = sqlite.prepare("SELECT COALESCE(SUM(face_count),0) AS c FROM images WHERE date_path=?").get(datePath).c;
+
+  const activeRow = sqlite.prepare("SELECT image_id,updated_at FROM images WHERE date_path=? AND status='processing' ORDER BY updated_at DESC LIMIT 1").get(datePath);
+  if (activeRow) {
+    const startedAt = processingJob && processingJob.image_id === activeRow.image_id
+      ? processingJob.started_at
+      : activeRow.updated_at;
+    const startedMs = Date.parse(startedAt);
+    counts.processing_job = {
+      image_id: activeRow.image_id,
+      started_at: startedAt,
+      elapsed_seconds: Number.isFinite(startedMs) ? Math.max(0, Math.floor((Date.now() - startedMs) / 1000)) : null
+    };
+  }
+
+  const oldestQueued = sqlite.prepare("SELECT image_id,created_at FROM images WHERE date_path=? AND status='queued' ORDER BY created_at ASC LIMIT 1").get(datePath);
+  if (oldestQueued) {
+    const createdMs = Date.parse(oldestQueued.created_at);
+    counts.oldest_queued = {
+      image_id: oldestQueued.image_id,
+      created_at: oldestQueued.created_at,
+      age_seconds: Number.isFinite(createdMs) ? Math.max(0, Math.floor((Date.now() - createdMs) / 1000)) : null
+    };
+  }
+
+  counts.recent_failed = sqlite.prepare("SELECT image_id,faces_error,updated_at FROM images WHERE date_path=? AND status='failed' ORDER BY updated_at DESC LIMIT 10")
+    .all(datePath)
+    .map(row => ({
+      image_id: row.image_id,
+      error: row.faces_error,
+      updated_at: row.updated_at
+    }));
   return counts;
 }
 
@@ -378,6 +414,7 @@ async function processNext() {
   if (!row) return;
 
   processing = true;
+  processingJob = { image_id: row.image_id, started_at: now() };
   sqlite.prepare("UPDATE images SET status='processing', updated_at=? WHERE doc_key=?").run(now(), row.doc_key);
   updateStatus();
 
@@ -427,9 +464,29 @@ async function processNext() {
       .run(String(error && error.message ? error.message : error), now(), row.doc_key);
   } finally {
     processing = false;
+    processingJob = null;
     if (sqliteDatePath !== DATE_PATH()) ensureDailyDatabase(DATE_PATH());
     updateStatus();
   }
+}
+
+function retryStalledJobs() {
+  if (processing) {
+    const error = new Error('Cannot retry while a face image is actively processing.');
+    error.statusCode = 409;
+    throw error;
+  }
+
+  const datePath = DATE_PATH();
+  ensureDailyDatabase(datePath);
+  const cutoff = new Date(Date.now() - STALE_PROCESSING_MS).toISOString();
+  const result = sqlite.prepare(`UPDATE images
+    SET status='queued',faces_error=NULL,updated_at=?
+    WHERE date_path=? AND (status='failed' OR (status='processing' AND updated_at<=?))`)
+    .run(now(), datePath, cutoff);
+
+  if (result.changes > 0) updateStatus();
+  return { requeued: result.changes, counts: getStatusCounts() };
 }
 
 function processQueueTick() {
@@ -843,8 +900,43 @@ const server = http.createServer(async (req, res) => {
       }
       readJson(req).catch(() => {});
       ingestQueueFiles();
-      processNext().catch(() => {});
-      res.end(JSON.stringify({ ok: true, counts: getStatusCounts() }));
+      const wasProcessing = processing;
+      processNext().catch(error => console.error(`[Face queue] Wake failed: ${error.message}`));
+      res.end(JSON.stringify({ ok: true, started: !wasProcessing && processing, counts: getStatusCounts() }));
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/retry-stalled') {
+      if (!FACE_ENABLED) {
+        res.statusCode = 503;
+        res.end(JSON.stringify({ ok: false, message: 'Facial recognition is disabled.' }));
+        return;
+      }
+      const result = retryStalledJobs();
+      if (result.requeued > 0) {
+        processNext().catch(error => console.error(`[Face queue] Retry failed: ${error.message}`));
+      }
+      res.end(JSON.stringify({ ok: true, ...result }));
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/restart') {
+      res.statusCode = 202;
+      res.once('finish', () => {
+        console.log('[Face queue] Restart requested from the admin queue monitor.');
+        setTimeout(() => {
+          server.close(() => {
+            if (sqlite) {
+              try {
+                sqlite.close();
+              } catch (error) {
+                console.error(`[Face queue] Database close during restart failed: ${error.message}`);
+              }
+            }
+            process.exit(0);
+          });
+          if (typeof server.closeAllConnections === 'function') server.closeAllConnections();
+        }, 250);
+      });
+      res.end(JSON.stringify({ ok: true, restarting: true, message: 'Worker is restarting; active work will be re-queued on startup.' }));
       return;
     }
     if (req.method === 'POST' && req.url === '/search') {
@@ -862,7 +954,7 @@ const server = http.createServer(async (req, res) => {
     res.statusCode = 404;
     res.end(JSON.stringify({ ok: false, message: 'Not found' }));
   } catch (error) {
-    res.statusCode = 500;
+    res.statusCode = Number.isInteger(error.statusCode) ? error.statusCode : 500;
     res.end(JSON.stringify({ ok: false, message: String(error.message || error) }));
   }
 });
@@ -881,7 +973,7 @@ const server = http.createServer(async (req, res) => {
     });
     setInterval(() => {
       ingestQueueFiles();
-      processNext().catch(() => {});
+      processNext().catch(error => console.error(`[Face queue] Processing tick failed: ${error.message}`));
     }, 800);
   } catch (error) {
     workerOnline = false;
