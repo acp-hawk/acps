@@ -71,6 +71,10 @@ function log_print($log_file, $filename) {
 
 function get_valid_token($credPath, $tokenPath) {
     global $base_dir;
+    if (!function_exists('curl_init')) {
+        error_log('Spooler: PHP cURL extension is unavailable.');
+        return null;
+    }
     if (!file_exists($tokenPath)) return null;
     $token = json_decode(file_get_contents($tokenPath), true);
     if (!is_array($token) || !isset($token['created']) || !is_numeric($token['created'])) {
@@ -112,6 +116,10 @@ function get_valid_token($credPath, $tokenPath) {
 
 function google_api_call($url, $method, $token) {
     global $base_dir;
+    if (!function_exists('curl_init')) {
+        error_log('Spooler: PHP cURL extension is unavailable.');
+        return ['code' => 0, 'body' => null];
+    }
     $ch = curl_init($url);
     $headers = ["Authorization: Bearer $token", "Content-Type: application/json"];
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
